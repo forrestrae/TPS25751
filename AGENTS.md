@@ -37,6 +37,7 @@ other agents load only this file, so open the sub-directory file yourself.
 | Tests in `test/` | [test/AGENTS.md](test/AGENTS.md), then [TESTING.md](docs/engineering/TESTING.md) |
 | Example sketches | [examples/AGENTS.md](examples/AGENTS.md) |
 | `scripts/`, hooks, releases | [scripts/AGENTS.md](scripts/AGENTS.md) |
+| The app config files, or the `tools/appconfig` tool | [tools/appconfig/README.md](tools/appconfig/README.md), then ADR-017 in [ARCHITECTURE.md](docs/engineering/ARCHITECTURE.md) |
 | The bench console, its protocol, or the bench server | `include/TPS25751BenchProtocol.h` and `include/TPS25751BenchConsole.h`, then [tools/pd-bench/README.md](tools/pd-bench/README.md) |
 | Checking register decode against a USB PD capture | The `tps25751-pd-verify` skill, [plugins/tps25751-bench/skills/tps25751-pd-verify/SKILL.md](plugins/tps25751-bench/skills/tps25751-pd-verify/SKILL.md). Claude Code gets it from the plugin, Codex through the `.agents/skills` symlink. Both servers it drives are configured below |
 | The bus protocol, 4CC tasks, PBM, flash tasks, or a difference between hardware and the TRM | [CONSTRAINTS.md](docs/engineering/CONSTRAINTS.md) |
@@ -141,7 +142,8 @@ components, each documented in its header:
 | `TPS25751DownstreamDevice` | Register access to a part on the I2Cc bus through `I2Cr` and `I2Cw`, or directly on a `TwoWire` | ADR-007, ADR-010 |
 | `TPS25751PatchLoader` | Loads a firmware and configuration image into a controller in PTCH (TI SLVAFV8A) | ADR-011; CONSTRAINTS.md, Patch Burst Mode |
 | `TPS25751EepromUpdater` on `TPS25751CommandExecutor` | Updates, reads back, and blank-programs the configuration EEPROM (TI SLVAFL1) | ADR-014; CONSTRAINTS.md, Flash tasks and EEPROM update |
-| `TPS25751AppConfigImage` | Reads and edits the app config block of a patch bundle in a caller's buffer: records as register classes, length and CRC kept correct. `scripts/appconfig_image.py` does the same on the host | ADR-016; CONSTRAINTS.md, Patch bundle app config block |
+| `TPS25751AppConfigImage` | Reads and edits the app config block of a patch bundle in a caller's buffer: records as register classes, length and CRC kept correct. The host side is `tools/appconfig`, which builds the image from a YAML file per board | ADR-016, ADR-017; CONSTRAINTS.md, Patch bundle app config block |
+| `tools/appconfig` (`tps25751-appconfig`) | Host tool, not part of the library. Builds the app config image byte for byte from a YAML file per board on TI's base image; decompiles, diffs, shows, and checks outputs | ADR-017; tools/appconfig/README.md |
 | `TPS25751BenchConsole` on `TPS25751BenchProtocol` | Answers a line protocol on a `Stream`: raw and decoded register reads, a snapshot, allowlisted tasks and writes, and restarts. Not included by `TPS25751.h` | ADR-015; tools/pd-bench/README.md |
 
 The typed driver for the BQ25798 charger lives in the sibling `lib/BQ25798` repository

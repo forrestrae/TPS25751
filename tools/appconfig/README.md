@@ -1,0 +1,115 @@
+# tps25751-appconfig
+
+Builds the TPS25751 app config image, the block of the patch bundle that sets a board's
+boot configuration, from a YAML file per board configuration. The file is the source of
+truth: the tool writes the low-region image, the full-flash image, and the C header from
+it, byte for byte, on top of the base image that TI's customization tool exported. It
+also decompiles an existing image into a file, shows and diffs configurations, and checks
+that built outputs are current. The design and its reasons are in ADR-017 in
+[ARCHITECTURE.md](../../docs/engineering/ARCHITECTURE.md).
+
+The tool reads register and field definitions only from the merged register data of the
+sibling `device-register-mcp-server` checkout, not from memory. Its schema checks the
+shape of the config file; the tool checks names, keys, bit ranges, value tables, scale
+limits, and locks against the data. The config records the data's sources and SHA-256,
+and a build against different data prints a warning.
+
+## The config file
+
+A config is YAML, checked against `schema/appconfig.schema.json`. The example for the
+4S_VAPCELL_F60 board is `examples/4S_VAPCELL_F60.yaml`. Its top level holds the schema
+version, the title, the device, the register data it was written against, the firmware
+version, the base image, the outputs, and the registers. Paths in the file are relative
+to the file.
+
+A register is keyed by its offset in the data's hex form, such as `70h`. A record can be
+given two ways: as `hex`, the raw bytes, or by `fields`, which lists the field values.
+Fields are keyed by the data's `key`. A value takes one of three forms:
+
+- A hex count in the data's form, such as `12Ch`.
+- A quantity such as `3.00 A`, for a field whose scale has a unit. The unit must match
+  the scale, and the value must be a whole number of steps within the field's limits.
+- An object with `value` and optional `note` and `unlock` keys.
+
+The tool writes a quantity for every field with a scale unit and hex for the others, with
+the meaning from the data's value table in a trailing comment.
+
+Every field is listed, including RESERVED fields and fields the tool hides, so the file
+alone states every bit that boots. A field marked `tool_hidden` in the data keeps the
+value of the base image. Changing it needs an `unlock` reason beside the new value; without
+one the build fails and names the field.
+
+## Commands
+
+Run the commands from `tools/appconfig` with `uv run --locked appconfig`. Paths in angle
+brackets are placeholders. The `--registers` option, when given, goes before the command.
+Without it the tool uses the sibling register data.
+
+Decompile a low-region image into a config. Without `--base`, the base path written in the
+file is the input path, relative to the output file:
+
+```bash
+uv run --locked appconfig decompile <board>/base/F8091166_lowRegion.bin -o <board>/4S_VAPCELL_F60.yaml
+```
+
+Decompile a full-flash image. The file needs `--base`, the path of the low region to write
+in the config, because a full-flash image does not name it:
+
+```bash
+uv run --locked appconfig decompile <board>/F8091166_fullFlash.bin -o <board>/4S_VAPCELL_F60.yaml --base base/F8091166_lowRegion.bin
+```
+
+Build the three outputs named in the config's `outputs` section:
+
+```bash
+uv run --locked appconfig build <board>/4S_VAPCELL_F60.yaml
+```
+
+Check that the outputs are current. The command exits 1 and names each missing or stale file:
+
+```bash
+uv run --locked appconfig check <board>/4S_VAPCELL_F60.yaml
+```
+
+Compare two configs or images field by field, with the locked fields marked:
+
+```bash
+uv run --locked appconfig diff <board>/base/F8091166_lowRegion.bin <board>/4S_VAPCELL_F60.yaml
+```
+
+Show the decoded view of a config or image, with the values that differ from the tool
+defaults or the base marked:
+
+```bash
+uv run --locked appconfig show <board>/4S_VAPCELL_F60.yaml
+```
+
+Errors name the file, the register, and the field. Warnings, such as register data that
+differs from the one a config was written against, go to standard error and do not change
+the exit code.
+
+## Board workspace
+
+Keep the base image and one config per board configuration in the board's own repository,
+with the built outputs next to them:
+
+```
+<board>/
+  base/F8091166_lowRegion.bin    TI export, never edited
+  4S_VAPCELL_F60.yaml            one config per configuration
+  4S_VAPCELL_F60_SLEEP1000.yaml
+  build/                         written by build, compared by check
+```
+
+A change to a configuration is then a reviewed diff of its YAML file, with the reason
+beside the change.
+
+## Tests
+
+```bash
+uv run --locked pytest
+```
+
+The tests use the example config and the files in `schema/bad/`, one invalid case per
+file. They skip the tests that need the register data checkout or the board's base image
+when either is missing.

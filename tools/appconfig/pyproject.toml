@@ -13,6 +13,9 @@ dependencies = [
     "ruamel-yaml>=0.18",
 ]
 
+[project.scripts]
+appconfig = "tps25751_appconfig.cli:main"
+
 [dependency-groups]
 # `uv run` installs this group by default; the verify gate runs `uv run --locked pytest` here.
 dev = [

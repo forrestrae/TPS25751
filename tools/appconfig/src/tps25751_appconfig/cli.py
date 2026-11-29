@@ -1,0 +1,429 @@
+"""The `appconfig` command: decompile, build, check, diff, and show.
+
+Exit 0 on success, 1 on a rejected input. Errors name the file, the register, and the
+field where they apply. Warnings (register data that differs from the one a config was
+written against) go to standard error and do not change the exit code.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import registers as regs
+from .config import (Config, ConfigError, build, format_hex_word, load_config, load_data, low_region_of,
+                     output_paths, sha256_file)
+from .image import DEFAULT_PORTS, FIRMWARE_VERSION, AppConfigImage, Record, regions, word
+
+LOCKED_HEADING = ("# Locked: tool_hidden fields. A value that differs from the base image",
+                  "# needs {value, unlock} with the reason for the change.")
+
+
+def warn(message: str) -> None:
+    print(f"warning: {message}", file=sys.stderr)
+
+
+# ---- decompile ---------------------------------------------------------------------
+
+def yq(text: str) -> str:
+    """A YAML scalar for free text: plain when it is plainly safe, else double-quoted."""
+    plain = text and text[0].isalnum() and all(c.isalnum() or c in " _()/.,+-" for c in text)
+    return text if plain and text.lower() not in {"true", "false", "null", "yes", "no", "on", "off"} \
+        else json.dumps(text)
+
+
+def meaning(f: regs.Field, count: int, text: str) -> str:
+    """`Name: meaning` from the values table, `Name: <count>h` for a quantity, or the name."""
+    if count in f.values:
+        return f"{f.name}: {f.values[count]}"
+    if text != f"{count:X}h":
+        return f"{f.name}: {count:X}h"
+    return f.name
+
+
+@dataclass
+class Stats:
+    records: int = 0
+    fields: int = 0
+    one_value: int = 0
+    hex_records: int = 0
+    notes: list[str] = None
+
+    def __post_init__(self):
+        self.notes = []
+
+
+def field_lines(register: regs.Register, f: regs.Field, count: int, stats: Stats, indent: str) \
+        -> list[tuple[str, str | None]]:
+    text = regs.format_value(f, count)
+    stats.fields += 1
+    if not f.subfields:
+        return [(f"{indent}{f.key}: {text}", meaning(f, count, text))]
+    where = f"register {register.key}, field {f.key}"
+    try:
+        sub = regs.decode_subfields(f, count, where)
+        given = {s.key: regs.format_value(s, sub[s.key]) for s in f.subfields if s.key in sub}
+        if register.setting(f, {"subfields": given}).value != count:
+            raise regs.RegisterError("bits outside the selected layout are set")
+    except regs.RegisterError as e:
+        reason = str(e).split(": ", 1)[-1]
+        stats.one_value += 1
+        stats.notes.append(f"{register.key} {f.key}: {reason}")
+        return [(f"{indent}{f.key}: {text}", f"{f.name}: one value, {reason}")]
+    lines: list[tuple[str, str | None]] = [(f"{indent}{f.key}:", f"{f.name}, by subfields"),
+                                           (f"{indent}  subfields:", None)]
+    for s in f.subfields:
+        if s.key in sub:
+            lines.append((f"{indent}    {s.key}: {given[s.key]}", meaning(s, sub[s.key], given[s.key])))
+    return lines
+
+
+def aligned(lines: list[tuple[str, str | None]]) -> list[str]:
+    width = max((len(t) for t, c in lines if c), default=0)
+    return [t if c is None else f"{t.ljust(width)}  # {c}" for t, c in lines]
+
+
+def record_text(register: regs.Register | None, key: str, name: str | None, record: Record, stats: Stats) \
+        -> list[str]:
+    stats.records += 1
+    out = [f"  {key}:", f"    name: {yq(name)}" if name else "    name: UNKNOWN"]
+    if record.ports != DEFAULT_PORTS:
+        out.append(f"    ports: {format_hex_word(record.ports)}")
+    if record.offset:
+        out.append(f"    offset: {record.offset}")
+    if record.flags:
+        out.append(f"    flags: {record.flags}")
+    reason = None
+    if register is None:
+        reason = "the register data has no register with this offset"
+    elif not register.fields:
+        reason = "the register data defines no fields"
+    else:
+        try:
+            values = register.decode(record.data)
+        except regs.RegisterError as e:
+            reason, values = str(e).split(": ", 1)[-1], None
+    if reason is None:
+        scratch = Stats()
+        editable, locked = [], []
+        for f in register.fields:
+            (locked if f.hidden else editable).extend(field_lines(register, f, values[f.key], scratch, "      "))
+        plain = {}
+        # Verify the text rebuilds the record before committing to it.
+        for f in register.fields:
+            count = values[f.key]
+            plain[f.key] = regs.format_value(f, count)
+        try:
+            ok = register.encode({f.key: register.parse_value(f, plain[f.key]) for f in register.fields}) \
+                == record.data
+        except regs.RegisterError:
+            ok = False
+        if not ok:
+            reason = "the register's fields do not cover every bit of the record"
+        else:
+            stats.fields += scratch.fields
+            stats.one_value += scratch.one_value
+            stats.notes += scratch.notes
+            out.append("    fields:")
+            body = aligned(editable)
+            if locked:
+                if editable:
+                    body.append("")
+                body += [f"      {h}" for h in LOCKED_HEADING] + aligned(locked)
+                # Align the locked group on its own column.
+                body = aligned(editable) + ([""] if editable else []) \
+                    + [f"      {h}" for h in LOCKED_HEADING] + aligned(locked)
+            return out + body
+    stats.hex_records += 1
+    stats.notes.append(f"{key}: hex, {reason}")
+    out.append(f"    hex: {record.data.hex(' ').upper()}  # not given by field: {reason}")
+    return out
+
+
+def decompile_text(low: bytes, data: regs.RegisterData, base_path: str, input_name: str, title: str,
+                   base_sha: str) -> tuple[str, Stats]:
+    image = AppConfigImage(low)
+    stats = Stats()
+    stem = title
+    lines = [
+        "# yaml-language-server: $schema=<path to tools/appconfig/schema/appconfig.schema.json>",
+        "# TPS25751 app config for one board, written by `appconfig decompile`. Field keys are the",
+        "# register data's `key`; a value is <hex>h, a quantity such as 3.00 A for a field whose scale",
+        "# has a unit, or {value, note, unlock}. Comments give the display name and the meaning.",
+        "schema_version: 1",
+        f"title: {yq(title)}",
+        f"description: {json.dumps(f'Decompiled from {input_name}.')}",
+        "device: TPS25751",
+        "register_data:",
+        f"  sources: [{', '.join(data.sources)}]",
+        f"  sha256: {data.sha256}",
+        f"firmware: {format_hex_word(word(low, FIRMWARE_VERSION))}",
+        "base:",
+        f"  path: {base_path}",
+        f"  sha256: {base_sha}",
+        "outputs:",
+        f"  low_region: build/{stem}_lowRegion.bin",
+        f"  full_flash: build/{stem}_fullFlash.bin",
+        f"  header: build/{stem}_patch_bundle.h",
+        "registers:",
+    ]
+    for record in image.records:
+        key = regs.register_key(record.address)
+        register = data.registers.get(key)
+        lines += record_text(register, key, register.name if register else None, record, stats)
+    return "\n".join(lines) + "\n", stats
+
+
+def relative_path(target: Path, start: Path) -> str:
+    return os.path.relpath(target.resolve(), start.resolve())
+
+
+def cmd_decompile(args) -> int:
+    data = load_data(args.registers)
+    raw = args.input.read_bytes()
+    try:
+        low = regions(raw)[0][1]
+    except ValueError as e:
+        raise ConfigError(f"{args.input}: {e}") from e
+    out_dir = args.output.parent
+    if args.base is not None:
+        base_path = args.base
+        existing = out_dir / base_path
+        if existing.exists() and existing.read_bytes() != low:
+            raise ConfigError(f"{existing}: --base differs from the low region of {args.input}")
+    elif low == raw:
+        base_path = relative_path(args.input, out_dir)
+    else:
+        raise ConfigError(f"{args.input}: a full-flash image needs --base, the path of its low region "
+                          "to write in the file")
+    text, stats = decompile_text(low, data, base_path, args.input.name, args.output.stem, sha256_file(low))
+    args.output.write_text(text)
+    # The file must rebuild the input's low region, or it is not written as correct.
+    try:
+        rebuilt = build(load_config(args.output), data).low_region
+    except ConfigError as e:
+        raise ConfigError(f"decompiled file does not load: {e}") from e
+    if rebuilt != low:
+        first = next(i for i, (a, b) in enumerate(zip(rebuilt, low)) if a != b) if len(rebuilt) == len(low) else 0
+        raise ConfigError(f"{args.output}: the decompiled file does not rebuild {args.input} "
+                          f"(first difference at byte 0x{first:X}, sizes {len(rebuilt)} and {len(low)})")
+    print(f"wrote {args.output}: {stats.records} records, {stats.fields} fields, "
+          f"{stats.one_value} fields as one value, {stats.hex_records} records as hex "
+          f"({len(text.splitlines())} lines)")
+    for note in stats.notes:
+        print(f"  {note}")
+    return 0
+
+
+# ---- build and check ---------------------------------------------------------------
+
+def _load_and_build(args) -> tuple[Config, "object"]:
+    cfg = load_config(args.config)
+    data = load_data(args.registers)
+    built = build(cfg, data)
+    for w in built.warnings:
+        warn(w)
+    return cfg, built
+
+
+def cmd_build(args) -> int:
+    cfg, built = _load_and_build(args)
+    paths = output_paths(cfg)
+    contents = {"low_region": built.low_region, "full_flash": built.full_flash,
+                "header": built.header.encode()}
+    for kind, path in paths.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(contents[kind])
+        print(f"wrote {path} ({len(contents[kind])} bytes)")
+    return 0
+
+
+def cmd_check(args) -> int:
+    cfg, built = _load_and_build(args)
+    contents = {"low_region": built.low_region, "full_flash": built.full_flash,
+                "header": built.header.encode()}
+    stale = []
+    for kind, path in output_paths(cfg).items():
+        if not path.exists():
+            stale.append(f"{path}: missing ({kind})")
+        elif path.read_bytes() != contents[kind]:
+            stale.append(f"{path}: stale, differs from a build of {cfg.path} ({kind})")
+    for s in stale:
+        print(s, file=sys.stderr)
+    if not stale:
+        print(f"{cfg.path}: outputs are current")
+    return 1 if stale else 0
+
+
+# ---- diff and show -----------------------------------------------------------------
+
+def tool_defaults(data: regs.RegisterData) -> dict[tuple[str, str], int]:
+    out = {}
+    for r in json.loads(data.path.read_bytes())["registers"]:
+        stack = list(r.get("fields", []))
+        for f in stack:
+            text = f.get("tool_default")
+            if isinstance(text, str) and text.endswith("h"):
+                try:
+                    out[(r["offset"], f["key"])] = int(text[:-1], 16)
+                except ValueError:
+                    pass
+    return out
+
+
+def load_image(path: Path, data: regs.RegisterData, registers_path) -> AppConfigImage:
+    """The parsed low region of a config (built in memory) or of an image file."""
+    if path.suffix.lower() in (".yaml", ".yml"):
+        built = build(load_config(path), data)
+        for w in built.warnings:
+            warn(w)
+        return AppConfigImage(built.low_region)
+    try:
+        raw = path.read_bytes()
+    except OSError as e:
+        raise ConfigError(f"{path}: cannot read: {e.strerror}") from e
+    return AppConfigImage(low_region_of(raw, str(path)))
+
+
+def describe_value(f: regs.Field, count: int) -> str:
+    text = regs.format_value(f, count)
+    return f"{text} ({f.values[count]})" if count in f.values else text
+
+
+def cmd_diff(args) -> int:
+    data = load_data(args.registers)
+    a, b = (load_image(p, data, args.registers) for p in (args.a, args.b))
+    lines = []
+    if word(a.image, FIRMWARE_VERSION) != word(b.image, FIRMWARE_VERSION):
+        lines.append(f"firmware: {word(a.image, FIRMWARE_VERSION):X}h -> {word(b.image, FIRMWARE_VERSION):X}h")
+    if a.bin_table != b.bin_table:
+        lines.append("bin table differs")
+    addresses = sorted({r.address for r in a.records} | {r.address for r in b.records})
+    for address in addresses:
+        key = regs.register_key(address)
+        ra, rb = a.find(address), b.find(address)
+        register = data.registers.get(key)
+        label = f"{key} {register.name}" if register else key
+        if ra is None or rb is None:
+            lines.append(f"{label}: only in {args.b if ra is None else args.a}")
+            continue
+        for what in ("ports", "offset", "flags"):
+            if getattr(ra, what) != getattr(rb, what):
+                lines.append(f"{label}: {what} {getattr(ra, what)} -> {getattr(rb, what)}")
+        if ra.data == rb.data:
+            continue
+        va = vb = None
+        if register is not None:
+            try:
+                va, vb = register.decode(ra.data), register.decode(rb.data)
+            except regs.RegisterError:
+                va = vb = None
+        if va is None:
+            lines.append(f"{label}: {ra.data.hex(' ').upper()} -> {rb.data.hex(' ').upper()}")
+            continue
+        for f in register.fields:
+            if va[f.key] != vb[f.key]:
+                lines.append(f"{label}, {f.key} ({f.name}){' [locked]' if f.hidden else ''}: "
+                             f"{describe_value(f, va[f.key])} -> {describe_value(f, vb[f.key])}")
+    print("\n".join(lines) if lines else "no differences")
+    return 0
+
+
+def cmd_show(args) -> int:
+    data = load_data(args.registers)
+    image = load_image(args.file, data, args.registers)
+    defaults = tool_defaults(data)
+    cfg_base = None
+    if args.file.suffix.lower() in (".yaml", ".yml"):
+        cfg = load_config(args.file)
+        cfg_base = AppConfigImage(cfg.resolve(cfg.doc["base"]["path"]).read_bytes())
+    print(f"{args.file}: firmware {word(image.image, FIRMWARE_VERSION):X}h, {len(image.records)} records")
+    for record in image.records:
+        key = regs.register_key(record.address)
+        register = data.registers.get(key)
+        head = f"{key} {register.name if register else '(not in the register data)'} [{len(record.data)} bytes]"
+        extra = "" if (record.ports, record.offset, record.flags) == (DEFAULT_PORTS, 0, 0) else \
+            f" ports {record.ports:X}h offset {record.offset} flags {record.flags}"
+        print(head + extra)
+        values = None
+        if register is not None:
+            try:
+                values = register.decode(record.data)
+            except regs.RegisterError:
+                values = None
+        if values is None:
+            print(f"  hex: {record.data.hex(' ').upper()}")
+            continue
+        base_rec = cfg_base.find(record.address) if cfg_base else None
+        base_values = None
+        if base_rec is not None:
+            try:
+                base_values = register.decode(base_rec.data)
+            except regs.RegisterError:
+                pass
+        for f in register.fields:
+            count = values[f.key]
+            marks = []
+            if f.hidden:
+                marks.append("locked")
+            if (key, f.key) in defaults and defaults[(key, f.key)] != count:
+                marks.append(f"differs from tool_default {regs.format_value(f, defaults[(key, f.key)])}")
+            if base_values is not None and base_values[f.key] != count:
+                marks.append(f"changed from base {regs.format_value(f, base_values[f.key])}")
+            tail = f"  [{'; '.join(marks)}]" if marks else ""
+            print(f"  {f.key} = {describe_value(f, count)}{tail}")
+            if f.subfields:
+                try:
+                    for s_key, s_val in regs.decode_subfields(f, count).items():
+                        s = next(x for x in f.subfields if x.key == s_key)
+                        print(f"      {s_key} = {describe_value(s, s_val)}")
+                except regs.RegisterError:
+                    pass
+    return 0
+
+
+# ---- entry point -------------------------------------------------------------------
+
+def parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="appconfig", description=__doc__.split("\n\n")[0])
+    p.add_argument("--registers", type=Path, default=None,
+                   help="register data JSON (default: the sibling device-register-mcp-server checkout)")
+    sub = p.add_subparsers(dest="command", required=True)
+    d = sub.add_parser("decompile", help="write a config from a low-region or full-flash image")
+    d.add_argument("input", type=Path)
+    d.add_argument("-o", "--output", type=Path, required=True)
+    d.add_argument("--base", help="base path to write in the file, relative to the output "
+                                  "(default: the input, for a low-region image)")
+    d.set_defaults(run=cmd_decompile)
+    for name, run, help_ in (("build", cmd_build, "write the low region, full flash, and header"),
+                             ("check", cmd_check, "exit 1 if an output file is stale")):
+        c = sub.add_parser(name, help=help_)
+        c.add_argument("config", type=Path)
+        c.set_defaults(run=run)
+    df = sub.add_parser("diff", help="field-level differences between two configs or images")
+    df.add_argument("a", type=Path)
+    df.add_argument("b", type=Path)
+    df.set_defaults(run=cmd_diff)
+    s = sub.add_parser("show", help="decoded view of a config or image")
+    s.add_argument("file", type=Path)
+    s.set_defaults(run=cmd_show)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parser().parse_args(argv)
+    # --registers may come before the command only; copy it onto subcommand namespaces.
+    try:
+        return args.run(args)
+    except (ConfigError, regs.RegisterError, ValueError, OSError) as e:
+        text = e.strerror if isinstance(e, OSError) and e.strerror else str(e)
+        print(f"appconfig: {text}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

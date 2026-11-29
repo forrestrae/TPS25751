@@ -130,8 +130,8 @@
     },
     "fieldKey": {
       "type": "string",
-      "pattern": "^[a-z0-9][a-z0-9_-]*$",
-      "description": "A field key from the register data, such as sleepconfig_sleeptime_1_2."
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_()-]*$",
+      "description": "A field key from the register data, such as sleepconfig_sleeptime_1_2. Six keys of the data carry capitals or parentheses, such as misccontrol_PDSpecMinorVer_3_4 and txidentity_ufpconnectortype(legacy)_190_2."
     },
     "hex": {
       "type": "string",

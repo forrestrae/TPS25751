@@ -9,7 +9,7 @@ description: "Boot configuration of the teensy_mic_sensor board, as TI's tool ex
 device: TPS25751
 register_data:
   sources: [SLVUCR8B, TOOL_XML_0.8]
-  sha256: 225e0b0e0ff454a182fc46b158206335c6159baf6e4fcc838df5508a39ea073e
+  sha256: 326d3c3a2c135b5260fe8ef2ab5007d01370a34eb58f9b5f914caeabeb45dae6
 firmware: F8091166h
 base:
   path: base/F8091166_lowRegion.bin
@@ -68,7 +68,13 @@ registers:
       txsourcecaps_reserved_248_224: 0h                   # RESERVED
       txsourcecaps_txsourcepdo7_216_32: 0h                # TX Source PDO 7
       txsourcecaps_txsourcepdo6_184_32: 0h                # TX Source PDO 6
-      txsourcecaps_txsourcepdo5_152_32: E004B12Ch         # TX Source PDO 5: SPR AVS APDO, 3.00 A to 20 V, not advertised; one value, the APDO layouts overlap
+      txsourcecaps_txsourcepdo5_152_32:                   # TX Source PDO 5, by subfields; SPR AVS APDO, not advertised
+        subfields:
+          txsourcecaps_txsourcepdo5_182_2: 3h             # Supply Type: APDO
+          txsourcecaps_apdotype_180_2: 2h                 # APDO Type: SPR AVS
+          txsourcecaps_maximumcurrentfor15v_20v_152_10: 3.00 A  # Maximum Current for 15V-20V: 12Ch
+          txsourcecaps_maximumcurrentfor9v_15v_162_10: 3.00 A   # Maximum Current for 9V-15V: 12Ch
+          txsourcecaps_peakcurrent_178_2: 0h              # Peak Current: 100%
       txsourcecaps_txsourcepdo4_120_32:                   # TX Source PDO 4, by subfields
         subfields:
           txsourcecaps_txsourcepdo4_150_2: 0h             # Supply Type: Fixed

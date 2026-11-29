@@ -57,17 +57,17 @@ class Stats:
         self.notes = []
 
 
-def field_lines(register: regs.Register, f: regs.Field, count: int, stats: Stats, indent: str) \
-        -> list[tuple[str, str | None]]:
+def field_lines(register: regs.Register, f: regs.Field, count: int, stats: Stats, indent: str,
+                record: dict[str, int] | None = None) -> list[tuple[str, str | None]]:
     text = regs.format_value(f, count)
     stats.fields += 1
     if not f.subfields:
         return [(f"{indent}{f.key}: {text}", meaning(f, count, text))]
     where = f"register {register.key}, field {f.key}"
     try:
-        sub = regs.decode_subfields(f, count, where)
+        sub = regs.decode_subfields(f, count, where, record)
         given = {s.key: regs.format_value(s, sub[s.key]) for s in f.subfields if s.key in sub}
-        if register.setting(f, {"subfields": given}).value != count:
+        if register.setting(f, {"subfields": given}, record).value != count:
             raise regs.RegisterError("bits outside the selected layout are set")
     except regs.RegisterError as e:
         reason = str(e).split(": ", 1)[-1]
@@ -111,7 +111,7 @@ def record_text(register: regs.Register | None, key: str, name: str | None, reco
         scratch = Stats()
         editable, locked = [], []
         for f in register.fields:
-            (locked if f.hidden else editable).extend(field_lines(register, f, values[f.key], scratch, "      "))
+            (locked if f.hidden else editable).extend(field_lines(register, f, values[f.key], scratch, "      ", values))
         plain = {}
         # Verify the text rebuilds the record before committing to it.
         for f in register.fields:
@@ -378,7 +378,7 @@ def cmd_show(args) -> int:
             print(f"  {f.key} = {describe_value(f, count)}{tail}")
             if f.subfields:
                 try:
-                    for s_key, s_val in regs.decode_subfields(f, count).items():
+                    for s_key, s_val in regs.decode_subfields(f, count, record=values).items():
                         s = next(x for x in f.subfields if x.key == s_key)
                         print(f"      {s_key} = {describe_value(s, s_val)}")
                 except regs.RegisterError:

@@ -341,13 +341,36 @@ def test_unknown_subfield_rejected(data):
         reg.setting(reg.field(PDO4), {"subfields": {"nope": "0h"}})
 
 
-def test_overlapping_active_subfields_rejected_naming_the_field(data):
+PDO5 = "txsourcecaps_txsourcepdo5_152_32"
+
+
+def test_apdo_type_selects_the_spr_avs_layout(data):
     reg = data.register("32h")
-    f = reg.field("txsourcecaps_txsourcepdo5_152_32")
-    # the APDO layouts of PDO 5 share selector value 3h (ADR-017), so the field is one value
-    with pytest.raises(RegisterError, match=r"txsourcecaps_txsourcepdo5_152_32.*overlap"):
-        reg.setting(f, {"subfields": {"txsourcecaps_txsourcepdo5_182_2": "3h"}})
-    assert reg.setting(f, "E004B12Ch").value == 0xE004B12C
+    f = reg.field(PDO5)
+    # Supply Type 3h (APDO) and APDO Type 2h (SPR AVS): USB PD R3.3 Table 6.15
+    assert registers.decode_subfields(f, 0xE004B12C) == {
+        "txsourcecaps_txsourcepdo5_182_2": 3, "txsourcecaps_apdotype_180_2": 2,
+        "txsourcecaps_maximumcurrentfor15v_20v_152_10": 0x12C,
+        "txsourcecaps_maximumcurrentfor9v_15v_162_10": 0x12C, "txsourcecaps_peakcurrent_178_2": 0}
+    given = {k: registers.format_value(next(s for s in f.subfields if s.key == k), v)
+             for k, v in registers.decode_subfields(f, 0xE004B12C).items()}
+    assert reg.setting(f, {"subfields": given}).value == 0xE004B12C
+
+
+def test_apdo_type_zero_selects_pps_and_not_avs(data):
+    reg = data.register("32h")
+    f = reg.field(PDO5)
+    with pytest.raises(RegisterError, match="not in the layout"):
+        reg.setting(f, {"subfields": {"txsourcecaps_txsourcepdo5_182_2": "3h", "txsourcecaps_apdotype_180_2": "0h",
+                                      "txsourcecaps_maximumcurrentfor15v_20v_152_10": "12Ch"}})
+
+
+def test_apdo_type_without_a_layout_leaves_only_the_selectors(data):
+    f = data.register("32h").field(PDO5)
+    # APDO Type 1h (EPR AVS) has no layout in the data
+    count = (3 << 30) | (1 << 28) | 0x12C
+    assert set(registers.decode_subfields(f, count)) == {"txsourcecaps_txsourcepdo5_182_2",
+                                                         "txsourcecaps_apdotype_180_2"}
 
 
 def test_overlap_check_with_synthetic_layout():
@@ -358,12 +381,41 @@ def test_overlap_check_with_synthetic_layout():
         registers.compose_subfields(parent, {"a": "1h"}, "field p")
 
 
-def test_unresolvable_selector_is_an_error(data):
+VDO0 = "txidentity_producttypevdo0_104_32"
+UFP, DFP = "txidentity_producttypeufp_35_3", "txidentity_producttypedfp_31_3"
+
+
+def _record_47h(data, **values):
     reg = data.register("47h")
-    f = next(x for x in reg.fields if any(s.variant for s in x.subfields))
-    key = next(s.key for s in f.subfields if s.variant)
-    with pytest.raises(RegisterError, match="not a subfield of this field"):
-        reg.setting(f, {"subfields": {key: "0h"}})
+    record = reg.decode(bytes(reg.length))
+    record.update(values)
+    return reg, record
+
+
+def test_derived_selector_needs_the_record(data):
+    reg = data.register("47h")
+    f = reg.field(VDO0)
+    with pytest.raises(RegisterError, match="derived from the record's fields"):
+        registers.decode_subfields(f, 0)
+
+
+def test_derived_selector_uses_the_default_when_no_rule_matches(data):
+    reg, record = _record_47h(data, **{UFP: 0, DFP: 0})
+    f = reg.field(VDO0)
+    active = registers.active_subfields(f, {}, "t", record)
+    assert active and all(s.variant is None or 3 in s.variant.when for s in active)
+
+
+def test_derived_selector_rules_that_disagree_are_an_error(data):
+    # UFP 1 and DFP 1 match the rules for 0h and 2h; their order is not confirmed
+    reg, record = _record_47h(data, **{UFP: 1, DFP: 1})
+    with pytest.raises(RegisterError, match="disagree"):
+        registers.decode_subfields(reg.field(VDO0), 0, record=record)
+
+
+def test_derived_selector_rule_reads_decimal_ranges():
+    rule = registers.Rule(2, (("f", ((1, 3),)),))
+    assert rule.matches({"f": 3}) and not rule.matches({"f": 4})
 
 
 # ---- the lock --------------------------------------------------------------------------------

@@ -58,9 +58,22 @@ class Scale:
 
 
 @dataclass(frozen=True)
+class Rule:
+    """One `derived_from` rule: `value` when every (field, ranges) holds, ranges inclusive."""
+    value: int
+    when: tuple[tuple[str, tuple[tuple[int, int], ...]], ...]
+
+    def matches(self, record: dict[str, int]) -> bool:
+        return all(any(lo <= record[key] <= hi for lo, hi in ranges) for key, ranges in self.when)
+
+
+@dataclass(frozen=True)
 class Variant:
     selector: str
     when: tuple[int, ...]
+    also: tuple[tuple[str, tuple[int, ...]], ...] = ()
+    derived: tuple[Rule, ...] | None = None
+    default: int | None = None
 
 
 @dataclass(frozen=True)
@@ -153,8 +166,11 @@ class Register:
         """A scalar (hex or quantity) as a count that fits the field."""
         return parse_scalar(raw, field, f"register {self.key}, field {field.key}")
 
-    def setting(self, field: Field, raw) -> FieldSetting:
-        """Parse one field's configured value in any of the three forms (and subfields)."""
+    def setting(self, field: Field, raw, record: dict[str, int] | None = None) -> FieldSetting:
+        """Parse one field's configured value in any of the three forms (and subfields).
+
+        `record` holds the other top-level fields' values, for selectors derived from them.
+        """
         where = f"register {self.key}, field {field.key}"
         if isinstance(raw, dict) and "subfields" in raw:
             unknown = set(raw) - {"subfields", "note"}
@@ -162,7 +178,7 @@ class Register:
                 raise RegisterError(f"{where}: unknown key {sorted(unknown)[0]!r}")
             if not field.subfields:
                 raise RegisterError(f"{where}: the register data defines no subfields for this field")
-            value, unlock = compose_subfields(field, raw["subfields"], where)
+            value, unlock = compose_subfields(field, raw["subfields"], where, record)
             return FieldSetting(value, _text(raw.get("note"), where, "note"), unlock)
         if isinstance(raw, dict):
             unknown = set(raw) - {"value", "note", "unlock"}
@@ -178,7 +194,17 @@ class Register:
     def build_record(self, fields: dict) -> tuple[bytes, dict[str, FieldSetting]]:
         """Encode a `fields` record: completeness, parse, range. Returns the bytes and the settings."""
         self.check_complete(fields)
-        settings = {f.key: self.setting(f, fields[f.key]) for f in self.fields}
+
+        def by_subfields(f: Field) -> bool:
+            return isinstance(fields[f.key], dict) and "subfields" in fields[f.key]
+
+        # Plain values first, so a layout whose selector is derived from them can be chosen.
+        settings = {f.key: self.setting(f, fields[f.key]) for f in self.fields if not by_subfields(f)}
+        plain = {k: s.value for k, s in settings.items()}
+        for f in self.fields:
+            if by_subfields(f):
+                settings[f.key] = self.setting(f, fields[f.key], plain)
+        settings = {f.key: settings[f.key] for f in self.fields}
         return self.encode({k: s.value for k, s in settings.items()}), settings
 
     def check_lock(self, key: str, setting: FieldSetting, base_value: int | None) -> None:
@@ -242,19 +268,58 @@ def format_value(field: Field, count: int) -> str:
 
 # ---- subfields ---------------------------------------------------------------------
 
-def active_subfields(field: Field, selector_values: dict[str, int], where: str) -> list[Field]:
-    """The subfields of the layout the selectors choose; one with no variant is always active."""
+def derive_selector(variant: Variant, record: dict[str, int] | None, where: str) -> int:
+    """The value of a selector that is a tool control, from its `derived_from` rules.
+
+    Rules that match the record and give different values are an error: the order of the
+    rules is not confirmed, so the tool does not choose between them.
+    """
+    if record is None:
+        raise RegisterError(f"{where}: selector {variant.selector!r} is derived from the record's fields, "
+                            "and they are not available here")
+    for rule in variant.derived:
+        for key, _ in rule.when:
+            if key not in record:
+                raise RegisterError(f"{where}: selector {variant.selector!r} is derived from field {key!r}, "
+                                    "which the record does not give")
+    values = sorted({rule.value for rule in variant.derived if rule.matches(record)})
+    if len(values) > 1:
+        raise RegisterError(f"{where}: the rules that derive selector {variant.selector!r} disagree "
+                            f"({', '.join(f'{v:X}h' for v in values)}); give the field as one value")
+    if values:
+        return values[0]
+    if variant.default is None:
+        raise RegisterError(f"{where}: no rule derives selector {variant.selector!r} and it has no default")
+    return variant.default
+
+
+def active_subfields(field: Field, selector_values: dict[str, int], where: str,
+                     record: dict[str, int] | None = None) -> list[Field]:
+    """The subfields of the layout the selectors choose; one with no variant is always active.
+
+    A variant holds when its selector's value is in `when` and every `and` condition holds.
+    A selector is a sibling subfield, or a tool control derived from `record`, the values
+    of the register's top-level fields.
+    """
     keys = {s.key for s in field.subfields}
+
+    def value_of(selector: str, variant: Variant | None, sub: str) -> int:
+        if selector in keys:
+            return selector_values.get(selector, 0)
+        if variant is not None and variant.derived is not None:
+            return derive_selector(variant, record, where)
+        raise RegisterError(f"{where}: the register data names selector {selector!r} for "
+                            f"subfield {sub!r}, and it is not a subfield of this field; "
+                            "give the field as one value")
+
     out = []
     for s in field.subfields:
-        if s.variant is None:
+        v = s.variant
+        if v is None:
             out.append(s)
             continue
-        if s.variant.selector not in keys:
-            raise RegisterError(f"{where}: the register data names selector {s.variant.selector!r} for "
-                                f"subfield {s.key!r}, and it is not a subfield of this field; "
-                                "give the field as one value")
-        if selector_values.get(s.variant.selector, 0) in s.variant.when:
+        if value_of(v.selector, v, s.key) in v.when and \
+                all(value_of(sel, None, s.key) in when for sel, when in v.also):
             out.append(s)
     return out
 
@@ -269,7 +334,8 @@ def _check_overlap(field: Field, active: list[Field], where: str) -> None:
             taken[bit] = s.key
 
 
-def compose_subfields(field: Field, given: dict, where: str) -> tuple[int, str | None]:
+def compose_subfields(field: Field, given: dict, where: str,
+                      record: dict[str, int] | None = None) -> tuple[int, str | None]:
     """A field's count from its subfields, and the unlock reasons they carry.
 
     The selector subfields give the layout; one that is not listed counts as 0. Bits
@@ -292,7 +358,7 @@ def compose_subfields(field: Field, given: dict, where: str) -> tuple[int, str |
                                        _text(raw.get("unlock"), sub_where, "unlock"))
         else:
             parsed[key] = FieldSetting(parse_scalar(raw, by_key[key], sub_where))
-    active = active_subfields(field, {k: p.value for k, p in parsed.items()}, where)
+    active = active_subfields(field, {k: p.value for k, p in parsed.items()}, where, record)
     _check_overlap(field, active, where)
     active_keys = {s.key for s in active}
     for key in parsed:
@@ -308,11 +374,15 @@ def compose_subfields(field: Field, given: dict, where: str) -> tuple[int, str |
     return value, "; ".join(reasons) if reasons else None
 
 
-def decode_subfields(field: Field, count: int, where: str | None = None) -> dict[str, int]:
-    """The active layout's subfield values of a field count, for a decompile."""
+def decode_subfields(field: Field, count: int, where: str | None = None,
+                     record: dict[str, int] | None = None) -> dict[str, int]:
+    """The active layout's subfield values of a field count, for a decompile.
+
+    `record` is the register's top-level field values, for selectors derived from them.
+    """
     where = where or f"field {field.key}"
     selectors = {s.key: (count >> (s.lo - field.lo)) & s.mask for s in field.subfields}
-    active = active_subfields(field, selectors, where)
+    active = active_subfields(field, selectors, where, record)
     _check_overlap(field, active, where)
     return {s.key: (count >> (s.lo - field.lo)) & s.mask for s in active}
 
@@ -339,14 +409,37 @@ def _scale(raw: dict | None) -> Scale | None:
                  None if step is None else Decimal(str(step)), raw.get("unit"))
 
 
+def _ranges(specs: list[str]) -> tuple[tuple[int, int], ...]:
+    """The XML's decimal value specs: "2" or the inclusive range "1:3"."""
+    out = []
+    for spec in specs:
+        lo, _, hi = str(spec).partition(":")
+        out.append((int(lo), int(hi or lo)))
+    return tuple(out)
+
+
+def _variant(raw: dict | None) -> Variant | None:
+    if raw is None:
+        return None
+    derived = raw.get("derived_from")
+    default = raw.get("default_value")
+    return Variant(
+        selector=raw["selector"], when=tuple(_hex(w) for w in raw["when"]),
+        also=tuple((c["selector"], tuple(_hex(w) for w in c["when"])) for c in raw.get("and", [])),
+        derived=None if derived is None else tuple(
+            Rule(_hex(r["value"]), tuple((c["field"], _ranges(c["values"])) for c in r["when"]))
+            for r in derived),
+        default=None if default is None else _hex(default),
+    )
+
+
 def _field(raw: dict) -> Field:
     lo, hi = _span(raw["bit_field"])
-    variant = raw.get("variant")
     return Field(
         key=raw["key"], name=raw["name"], lo=lo, hi=hi, exposure=raw["exposure"],
         values={_hex(k): v for k, v in raw.get("values", {}).items() if k.endswith("h")},
         scale=_scale(raw.get("scale")),
-        variant=None if variant is None else Variant(variant["selector"], tuple(_hex(w) for w in variant["when"])),
+        variant=_variant(raw.get("variant")),
         subfields=tuple(_field(s) for s in raw.get("subfields", [])),
     )
 

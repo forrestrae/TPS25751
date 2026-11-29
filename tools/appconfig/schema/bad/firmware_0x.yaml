@@ -4,7 +4,7 @@ title: bad case
 device: TPS25751
 register_data:
   sources: [SLVUCR8B, TOOL_XML_0.8]
-  sha256: 225e0b0e0ff454a182fc46b158206335c6159baf6e4fcc838df5508a39ea073e
+  sha256: 326d3c3a2c135b5260fe8ef2ab5007d01370a34eb58f9b5f914caeabeb45dae6
 firmware: "0xF8091166"
 base:
   path: base/F8091166_lowRegion.bin

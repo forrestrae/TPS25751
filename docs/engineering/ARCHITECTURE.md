@@ -1097,10 +1097,13 @@ Decision:
   unit, so `1000 ms` passes it and the tool rejects it for Sleep Time, which has a
   values table and no scale. Notes are data, so they survive a decompile, a build, and
   a GUI save.
-- A field may be given by its subfields: the selector and the layout it selects. Active
-  subfields that overlap are an error, so a field whose selected layouts overlap is
-  given as one value. In the board image that is source PDO 5 of 32h, an APDO: the data
-  gives its PPS and AVS layouts the same selector value and no APDO Type selector.
+- A field may be given by its subfields: the selectors and the layout they select. A
+  layout is active when its selector and every `and` condition match. A selector is a
+  sibling subfield, or a tool control the data derives from other fields of the same
+  record (`derived_from`, 47h). When two rules match one record with different values,
+  the field is given as one value: the data does not confirm that the first rule wins.
+  Active subfields that overlap are an error, and so is a layout that leaves set bits
+  uncovered; `decompile` then writes the field as one value.
 - Register and field definitions come only from the merged data,
   `tps25751_registers_extracted.json`. The file's JSON Schema,
   `tools/appconfig/schema/appconfig.schema.json`, checks the shape and defines no

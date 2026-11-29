@@ -1,0 +1,207 @@
+# yaml-language-server: $schema=../schema/appconfig.schema.json
+# TPS25751 app config for one board. Field keys are the register data's `key`;
+# a value is <hex>h, a quantity such as 3.00 A for a field whose scale has a
+# unit, or {value, note, unlock}. Comments give the display name and the
+# meaning, or the hex count for a quantity.
+schema_version: 1
+title: 4S_VAPCELL_F60
+description: "Boot configuration of the teensy_mic_sensor board, as TI's tool exported it for the 4S_VAPCELL_F60 build. Example for review: 70h, 27h, 32h, and 95h are given by field, the other records as hex."
+device: TPS25751
+register_data:
+  sources: [SLVUCR8B, TOOL_XML_0.8]
+  sha256: 225e0b0e0ff454a182fc46b158206335c6159baf6e4fcc838df5508a39ea073e
+firmware: F8091166h
+base:
+  path: base/F8091166_lowRegion.bin
+  sha256: 18cc3352eb720c21a3f5a2c4e34c718436821df8b1d2f0f287f11af5766da98a
+  note: "TI customization tool export, never edited. The hidden-field lock compares against it."
+outputs:
+  low_region: build/4S_VAPCELL_F60_lowRegion.bin
+  full_flash: build/4S_VAPCELL_F60_fullFlash.bin
+  header: build/4S_VAPCELL_F60_patch_bundle.h
+registers:
+  16h:
+    name: Interrupt Mask for I2Ct_IRQ
+    hex: 00 00 00 00 00 00 00 00 00 00 03
+  17h:
+    name: Interrupt Mask for I2C2
+    hex: 00 00 00 00 00 00 00 00 00 00 02
+  27h:
+    name: Global System Configuration
+    fields:
+      globalsystemconfig_reserved_45_65: 0h              # RESERVED
+      globalsystemconfig_reserved_42_1: 0h               # RESERVED
+      globalsystemconfig_reserved_38_2: 0h               # RESERVED
+      globalsystemconfig_reserved_24_10: 0h              # RESERVED
+      globalsystemconfig_rcpthreshold_22_2: 0h           # RCP Threshold: 6 mV (nominal)
+      globalsystemconfig_reserved_19_3: 2h               # RESERVED
+      globalsystemconfig_pp3config_16_3: 4h              # PP3 Config: PP3 is bi-directional
+      globalsystemconfig_ilimovershoot_14_2: 0h          # ILIM Over Shoot: No additional overshoot margin
+      globalsystemconfig_reserved_11_3: 1h               # RESERVED
+      globalsystemconfig_pp1config_8_3: 1h               # PP1 Config: PP1 configured as source
+      globalsystemconfig_reserved_1_7: 2h                # RESERVED
+      globalsystemconfig_ppcable1config_0_1: 1h          # PP Cable1 Switch Config: PP Cable Switch as Output,Guaranteed 4.5-5.5V
+
+      # Locked: tool_hidden fields. A value that differs from the base image
+      # needs {value, unlock} with the reason for the change.
+      globalsystemconfig_deadbatteryautoclear_111_1: 0h  # Dead Battery Auto Clear
+      globalsystemconfig_waitforngpio_110_1: 0h          # Wait for nGPIO
+      globalsystemconfig_usbdefaultcurrent_43_2: 0h      # USB Default Current: 0
+      globalsystemconfig_i2c2svoltagethreshold_41_1: 1h  # I2C 2T Voltage Threshold: 3.3 V
+      globalsystemconfig_i2cecvoltagethreshold_40_1: 1h  # I2C EC Voltage Threshold: 3.3 V
+      globalsystemconfig_disableeepromupdates_37_1: 0h   # Disable EEPROM Updates
+      globalsystemconfig_i2ctimeout_34_3: 7h             # I2C Timeout: 1000 ms
+  28h:
+    name: Port Configuration
+    hex: 02 01 2E 01 00 00 00 00 00 00 00 00 00 00 00 00 01
+  29h:
+    name: Port Control
+    hex: 52 50 81 DA
+  2Bh:
+    name: Misc Control
+    hex: 08 00 00 00 04 00 00 00
+  32h:
+    name: Transmit Source Capabilities
+    note: "Four advertised source PDOs, 5, 9, 15, and 20 V at 3 A. PDO 5 holds an SPR AVS APDO that Number Valid PDOs leaves out."
+    fields:
+      txsourcecaps_reserved_485_19: 0h                    # RESERVED
+      txsourcecaps_reserved_248_224: 0h                   # RESERVED
+      txsourcecaps_txsourcepdo7_216_32: 0h                # TX Source PDO 7
+      txsourcecaps_txsourcepdo6_184_32: 0h                # TX Source PDO 6
+      txsourcecaps_txsourcepdo5_152_32: E004B12Ch         # TX Source PDO 5: SPR AVS APDO, 3.00 A to 20 V, not advertised; one value, the APDO layouts overlap
+      txsourcecaps_txsourcepdo4_120_32:                   # TX Source PDO 4, by subfields
+        subfields:
+          txsourcecaps_txsourcepdo4_150_2: 0h             # Supply Type: Fixed
+          txsourcecaps_maximumcurrent_120_10: 3.00 A      # Maximum Current: 12Ch
+          txsourcecaps_voltage_130_10: 20.00 V            # Voltage: 190h
+          txsourcecaps_peakcurrent_140_2: 0h              # Peak Current: 100%
+      txsourcecaps_txsourcepdo3_88_32:                    # TX Source PDO 3, by subfields
+        subfields:
+          txsourcecaps_txsourcepdo3_118_2: 0h             # Supply Type: Fixed
+          txsourcecaps_maximumcurrent_88_10: 3.00 A       # Maximum Current: 12Ch
+          txsourcecaps_voltage_98_10: 15.00 V             # Voltage: 12Ch
+          txsourcecaps_peakcurrent_108_2: 0h              # Peak Current: 100%
+      txsourcecaps_txsourcepdo2_56_32:                    # TX Source PDO 2, by subfields
+        subfields:
+          txsourcecaps_txsourcepdo2_86_2: 0h              # Supply Type: Fixed
+          txsourcecaps_maximumcurrent_56_10: 3.00 A       # Maximum Current: 12Ch
+          txsourcecaps_voltage_66_10: 9.00 V              # Voltage: B4h
+          txsourcecaps_peakcurrent_76_2: 0h               # Peak Current: 100%
+      txsourcecaps_txsourcepdo1_24_32:                    # TX Source PDO 1, by subfields
+        subfields:
+          txsourcecaps_txsourcepdo1_24_10: 3.00 A         # Maximum Current: 12Ch
+          txsourcecaps_txsourcepdo1_34_10: 5.00 V         # Voltage: 64h
+          txsourcecaps_txsourcepdo1_44_2: 0h              # Peak Current: 100%
+          txsourcecaps_txsourcepdo1_48_1: 0h              # Unchunked Extended Message Support
+          txsourcecaps_txsourcepdo1_49_1: 0h              # Dual Data Role
+          txsourcecaps_txsourcepdo1_50_1: 0h              # USB Communication Capable
+          txsourcecaps_txsourcepdo1_51_1: 0h              # Unconstrained Power
+          txsourcecaps_txsourcepdo1_52_1: 0h              # USB Suspend Supported
+          txsourcecaps_txsourcepdo1_53_1: 1h              # Dual-Role Power
+          txsourcecaps_txsourcepdo1_54_2: 0h              # Supply Type: 0
+      txsourcecaps_reserved_22_2: 0h                      # RESERVED
+      txsourcecaps_powerpathforpdo1_8_2: 2h               # Power Path for PDO 1: PP_EXT is used for this PDO
+      txsourcecaps_reserved_3_5: 0h                       # RESERVED
+      txsourcecaps_numvalidpdos_0_3: 4h                   # Number Valid PDOs: 4
+
+      # Locked: tool_hidden fields. A value that differs from the base image
+      # needs {value, unlock} with the reason for the change.
+      txsourcecaps_pdovirtualswitchenablepdo13_484_1: 0h  # Virtual Switch Enable for PDO13
+      txsourcecaps_pdovirtualswitchenablepdo12_483_1: 0h  # Virtual Switch Enable for PDO12
+      txsourcecaps_pdovirtualswitchenablepdo11_482_1: 0h  # Virtual Switch Enable for PDO11
+      txsourcecaps_pdovirtualswitchenablepdo10_481_1: 0h  # Virtual Switch Enable for PDO10
+      txsourcecaps_pdovirtualswitchenablepdo9_480_1: 0h   # Virtual Switch Enable for PDO9
+      txsourcecaps_pdovirtualswitchenablepdo8_479_1: 0h   # Virtual Switch Enable for PDO8
+      txsourcecaps_pdovirtualswitchenablepdo7_478_1: 0h   # Virtual Switch Enable for PDO7
+      txsourcecaps_pdovirtualswitchenablepdo6_477_1: 0h   # Virtual Switch Enable for PDO6
+      txsourcecaps_pdovirtualswitchenablepdo5_476_1: 0h   # Virtual Switch Enable for PDO5
+      txsourcecaps_pdovirtualswitchenablepdo4_475_1: 0h   # Virtual Switch Enable for PDO4
+      txsourcecaps_pdovirtualswitchenablepdo3_474_1: 0h   # Virtual Switch Enable for PDO3
+      txsourcecaps_pdovirtualswitchenablepdo2_473_1: 0h   # Virtual Switch Enable for PDO2
+      txsourcecaps_pdovirtualswitchenablepdo1_472_1: 0h   # Virtual Switch Enable for PDO1
+      txsourcecaps_powerpathforpdo7_20_2: 2h              # Power Path for PDO 7: PP3 Source this PDO
+      txsourcecaps_powerpathforpdo6_18_2: 2h              # Power Path for PDO 6: PP3 Source this PDO
+      txsourcecaps_powerpathforpdo5_16_2: 2h              # Power Path for PDO 5: PP3 Source this PDO
+      txsourcecaps_powerpathforpdo4_14_2: 2h              # Power Path for PDO 4: PP3 Source this PDO
+      txsourcecaps_powerpathforpdo3_12_2: 2h              # Power Path for PDO 3: PP3 Source this PDO
+      txsourcecaps_powerpathforpdo2_10_2: 2h              # Power Path for PDO 2: PP3 Source this PDO
+  33h:
+    name: Transmit Sink Capabilities
+    hex: 04 2C 91 01 10 2C D1 02 00 2C B1 04 00 2C 41 06 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  37h:
+    name: Autonegotiate Sink
+    hex: 3B C0 12 41 90 91 21 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  42h:
+    name: PD3 Configuration
+    hex: 1A 05 0C 00
+  47h:
+    name: Tx Identity
+    hex: 03 51 04 40 00 00 00 00 00 11 09 00 00 00 00 00 65 00 00 00 00 00 00 00 43 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  55h:
+    name: Special Configuration
+    hex: 18 04 00 06
+  56h:
+    name: Prochot Configuration
+    hex: 02 00
+  5Ch:
+    name: IO Config
+    hex: 0E 0C 00 00 00 00 00 00 00 00 00 00 00 04 00 00 30 04 00 00 00 00 00 00 00 04 00 00 30 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  62h:
+    name: APP Config Binary Data Indices
+    hex: 00 00 01 2A 00 00 00 00
+  64h:
+    name: I2C Controller Config
+    hex: 00 00 00 00 00 00 00 00 00 00 00 6B
+  70h:
+    name: Sleep Control
+    note: "As TI's tool exported it. The SLEEP1000 variant sets Sleep Time to 2h (1000 ms); 70h is its only difference."
+    fields:
+      sleepconfig_reserved_3_5: 0h          # RESERVED
+      sleepconfig_sleeptime_1_2:            # Sleep Time: 100 ms
+        value: 1h
+        note: "TI export value. 4S_VAPCELL_F60_SLEEP1000 changes it to 2h."
+      sleepconfig_sleepmodeallowed_0_1: 1h  # Sleep Mode Allowed
+  77h:
+    name: Tx Source Capabilities Extended Data Block
+    hex: 00 00 00 00 00 00 00 00 00 00 00 04 01 3C 00
+  78h:
+    name: TX Source Info
+    hex: 00 00 3C 00 1E F0 00 00
+  7Bh:
+    name: Transmitted Battery Status Data Objects (BSDO)
+    hex: 00 02 FF FF 00 00 00 00 00 00 00 00 00 00 00 00
+  7Dh:
+    name: Tx Battery Capabilities
+    hex: 00 00 00 00 60 03 60 03 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  95h:
+    name: External DCDC Parameters
+    note: "Values as TI's tool exported them. Every field is tool_hidden."
+    fields:
+      # Locked: tool_hidden fields. A value that differs from the base image
+      # needs {value, unlock} with the reason for the change.
+      extdcdcparams_thresholdfordbclear_408_32: 0h               # Threshold for Dead Battery Clear
+      extdcdcparams_maskchargerregister_376_32: FFFFh            # Mask Charger Register
+      extdcdcparams_reserved_371_5: 0h                           # RESERVED
+      extdcdcparams_bytestoread_368_3: 2h                        # Bytes to read: 2
+      extdcdcparams_chargerregaddress_360_8: 3Bh                 # Charger Register Address: 59
+      extdcdcparams_deadbatterywaittime_344_16: 1h               # Dead Battery Wait Time: 1
+      extdcdcparams_debouncetime_328_16: 1h                      # Debounce Timer: 1
+      extdcdcparams_icodebitlengthiniacdpmcontainer_320_8: 9h    # I Code Bit Length in IAC DPM Container: 9
+      extdcdcparams_vcodebitlengthinvacdpmcontainer_312_8: 8h    # V Code Bit Length in VAC DPM Container: 8
+      extdcdcparams_icodebit0offsetiniacdpmcontainer_304_8: 10h  # I Code Bit Offset in IAC DPM Container: 16
+      extdcdcparams_vcodebit0offsetinvacdpmcontainer_296_8: 8h   # V Code Bit Offset in VAC DPM Container: 8
+      extdcdcparams_iacdpmlsbua_264_32: 2533h                    # I AC DPM LSB uA
+      extdcdcparams_vacdpmlsbuv_232_32: 19B2Fh                   # V AC DPM LSB uV
+      extdcdcparams_iacdpmcode0ua_200_32: 0h                     # I AC DPM Code 0 uA
+      extdcdcparams_vacdpmcode0uv_168_32: 0h                     # V AC DPM Code 0 uV
+      extdcdcparams_reserved_162_6: 0h                           # RESERVED
+      extdcdcparams_enablecalibration_161_1: 0h                  # Enable Calibration
+      extdcdcparams_codeendiannessmsbfirst_160_1: 1h             # Big Endian
+      extdcdcparams_icodebitlengthinilimcontainer_152_8: 7h      # Current Code Length: 7
+      extdcdcparams_icodebit0offsetinilimcontainer_144_8: 8h     # Current Code Offset: 8
+      extdcdcparams_vcodebitlengthinvoutcontainer_136_8: Bh      # Voltage Code Length: 11
+      extdcdcparams_vcodebit0offsetinvoutcontainer_128_8: 10h    # Voltage Code Offset: 16
+      extdcdcparams_icode0ua_96_32: 0 uA                         # Code 0 Current: 0h
+      extdcdcparams_ilsbua_64_32: 40000 uA/code                  # LSB Current: 9C40h
+      extdcdcparams_vcode0uv_32_32: 2800000 uV                   # Code 0 Voltage: 2AB980h
+      extdcdcparams_vlsbuv_0_32: 10000 uV/code                   # LSB Voltage: 2710h

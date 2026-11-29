@@ -1,0 +1,25 @@
+# Rejected: a field value that is a bare decimal count as a string; write 12Ch or 3.00 A.
+schema_version: 1
+title: bad case
+device: TPS25751
+register_data:
+  sources: [SLVUCR8B, TOOL_XML_0.8]
+  sha256: 225e0b0e0ff454a182fc46b158206335c6159baf6e4fcc838df5508a39ea073e
+firmware: F8091166h
+base:
+  path: base/F8091166_lowRegion.bin
+  sha256: 18cc3352eb720c21a3f5a2c4e34c718436821df8b1d2f0f287f11af5766da98a
+outputs:
+  low_region: build/low.bin
+  full_flash: build/full.bin
+  header: build/patch_bundle.h
+registers:
+  32h:
+    name: Transmit Source Capabilities
+    fields:
+      txsourcecaps_txsourcepdo2_56_32:
+        subfields:
+          txsourcecaps_txsourcepdo2_86_2: 0h
+          txsourcecaps_maximumcurrent_56_10: "300"
+          txsourcecaps_voltage_66_10: 9.00 V
+          txsourcecaps_peakcurrent_76_2: 0h

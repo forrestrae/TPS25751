@@ -1,0 +1,23 @@
+# Rejected: a register entry has both fields and hex.
+schema_version: 1
+title: bad case
+device: TPS25751
+register_data:
+  sources: [SLVUCR8B, TOOL_XML_0.8]
+  sha256: 225e0b0e0ff454a182fc46b158206335c6159baf6e4fcc838df5508a39ea073e
+firmware: F8091166h
+base:
+  path: base/F8091166_lowRegion.bin
+  sha256: 18cc3352eb720c21a3f5a2c4e34c718436821df8b1d2f0f287f11af5766da98a
+outputs:
+  low_region: build/low.bin
+  full_flash: build/full.bin
+  header: build/patch_bundle.h
+registers:
+  70h:
+    name: Sleep Control
+    fields:
+      sleepconfig_reserved_3_5: 0h
+      sleepconfig_sleeptime_1_2: 1h
+      sleepconfig_sleepmodeallowed_0_1: 1h
+    hex: "03"

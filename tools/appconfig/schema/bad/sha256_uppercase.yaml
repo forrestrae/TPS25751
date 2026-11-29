@@ -1,0 +1,19 @@
+# Rejected: a SHA-256 in uppercase hex.
+schema_version: 1
+title: bad case
+device: TPS25751
+register_data:
+  sources: [SLVUCR8B, TOOL_XML_0.8]
+  sha256: 225e0b0e0ff454a182fc46b158206335c6159baf6e4fcc838df5508a39ea073e
+firmware: F8091166h
+base:
+  path: base/F8091166_lowRegion.bin
+  sha256: 18CC3352EB720C21A3F5A2C4E34C718436821DF8B1D2F0F287F11AF5766DA98A
+outputs:
+  low_region: build/low.bin
+  full_flash: build/full.bin
+  header: build/patch_bundle.h
+registers:
+  70h:
+    name: Sleep Control
+    hex: "03"

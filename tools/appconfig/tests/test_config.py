@@ -79,13 +79,26 @@ def test_decompile_writes_every_record_by_field(work, data):
             assert set(entry["fields"]) == {f.key for f in data.register(key).fields}
 
 
-def test_missing_field_is_named(work):
+def test_a_field_the_file_leaves_out_keeps_the_base_value(work):
     text = (work / "board.yaml").read_text()
     victim = re.search(r"^      ([a-z0-9_]+): .*$", text, re.M)
     (work / "board.yaml").write_text(text.replace(victim.group(0) + "\n", "", 1))
-    with pytest.raises(ConfigError, match=re.escape(victim.group(1))) as e:
-        build(load_config(work / "board.yaml"))
-    assert "board.yaml" in str(e.value) and "missing" in str(e.value)
+    assert build(load_config(work / "board.yaml")).low_region == fixture_image()
+
+
+def test_a_record_new_to_the_image_needs_every_field(work):
+    first = next(iter(load_yaml(work / "board.yaml")["registers"]))
+
+    def drop(doc):
+        doc["registers"][first] = None
+    dropped = edit(work / "board.yaml", drop)
+    (work / "child.yaml").write_text(
+        f"schema_version: 1\ntitle: c\ndevice: TPS25751\nextends: {dropped.name}\n"
+        "outputs: {low_region: c.bin, full_flash: cf.bin, header: c.h}\n"
+        f"registers:\n  {first}:\n    name: {load_yaml(work / 'board.yaml')['registers'][first]['name']}\n"
+        f"    fields:\n      {next(iter(load_yaml(work / 'board.yaml')['registers'][first]['fields']))}: 0h\n")
+    with pytest.raises(ConfigError, match=r"child.yaml.*missing"):
+        build(load_config(work / "child.yaml"))
 
 
 def test_unknown_field_key_is_named(work):
@@ -185,9 +198,15 @@ def test_schema_violation_names_the_place(work):
         load_config(edit(work / "board.yaml", change))
 
 
-def test_records_in_the_file_replace_the_bases(work):
+def test_a_record_the_file_leaves_out_comes_from_the_base(work):
     def change(doc):
         del doc["registers"][next(iter(doc["registers"]))]
+    assert build(load_config(edit(work / "board.yaml", change))).low_region == fixture_image()
+
+
+def test_null_drops_a_record(work):
+    def change(doc):
+        doc["registers"][next(iter(doc["registers"]))] = None
     built = build(load_config(edit(work / "board.yaml", change)))
     assert len(AppConfigImage(built.low_region).records) == len(AppConfigImage(fixture_image()).records) - 1
 
@@ -208,10 +227,9 @@ def test_example_builds_on_the_fixture(tmp_path, data):
     assert built.warnings == []
     base = AppConfigImage(fixture_image())
     out = AppConfigImage(built.low_region)
-    assert [regs.register_key(r.address) for r in out.records] == ["2Bh", "32h", "64h", "70h"]
-    for key in ("2Bh", "64h", "70h"):
-        address = int(key[:-1], 16)
-        assert out.find(address).data == base.find(address).data, key
+    assert [r.address for r in out.records] == [r.address for r in base.records]
+    changed = [regs.register_key(r.address) for r in out.records if r.data != base.find(r.address).data]
+    assert changed == ["32h"]
     pdos = data.register("32h").decode(out.find(0x32).data)
     assert pdos["txsourcecaps_numvalidpdos_0_3"] == 1
     assert pdos["txsourcecaps_txsourcepdo1_24_32"] & 0xFFFFF == 0x12C | (100 << 10)  # 3.00 A, 5.00 V

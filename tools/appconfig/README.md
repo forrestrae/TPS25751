@@ -25,6 +25,40 @@ version, the title, the device, the register data it was written against, the fi
 version, the base image, the outputs, and the registers. Paths in the file are relative
 to the file.
 
+A config holds only what it changes. A root names the base image in `base`, and its
+`registers` change the base image's records. Any other config names its parent in
+`extends`, inherits `base`, `firmware`, and `register_data`, and changes the parent's
+records. The build starts from the base image and applies each file, root first:
+
+- A field replaces the inherited value. A field given by subfields keeps the bits of the
+  subfields it does not list.
+- A `hex` record replaces the record's bytes.
+- `null` drops the record.
+- A record the image below does not hold lists every field of the register.
+
+Each file gives its own `title` and `outputs`. A variant of a board configuration is then
+a short file:
+
+```yaml
+schema_version: 1
+title: 4S_VAPCELL_F60_SLEEP1000
+device: TPS25751
+extends: 4S_VAPCELL_F60.yaml
+outputs:
+  low_region: build/4S_VAPCELL_F60_SLEEP1000_lowRegion.bin
+  full_flash: build/4S_VAPCELL_F60_SLEEP1000_fullFlash.bin
+  header: build/4S_VAPCELL_F60_SLEEP1000_patch_bundle.h
+  ti_project: build/4S_VAPCELL_F60_SLEEP1000_raw.json
+registers:
+  70h:
+    name: Sleep Control
+    fields:
+      sleepconfig_sleeptime_1_2: {value: 2h, note: "1000 ms sleep time for this variant."}
+```
+
+`appconfig resolve` prints the whole configuration a file builds, every record and field,
+each marked with the file that set it.
+
 A register is keyed by its offset in the data's hex form, such as `70h`. A record can be
 given two ways: as `hex`, the raw bytes, or by `fields`, which lists the field values.
 Fields are keyed by the data's `key`. A value takes one of three forms:
@@ -37,10 +71,9 @@ Fields are keyed by the data's `key`. A value takes one of three forms:
 The tool writes a quantity for every field with a scale unit and hex for the others, with
 the meaning from the data's value table in a trailing comment.
 
-Every field is listed, including RESERVED fields and fields the tool hides, so the file
-alone states every bit that boots. A field marked `tool_hidden` in the data keeps the
-value of the base image. Changing it needs an `unlock` reason beside the new value; without
-one the build fails and names the field.
+A field marked `tool_hidden` in the data keeps the value of the base image. Changing it,
+in any file of the chain, needs an `unlock` reason beside the new value; without one the
+build fails and names the file and the field.
 
 ## Commands
 
@@ -76,6 +109,24 @@ also builds `outputs.ti_project`, the project file with the config's records:
 
 ```bash
 uv run --locked appconfig decompile <board>/base/F8091166_lowRegion.bin -o <board>/4S_VAPCELL_F60.yaml --project base/4S_VAPCELL_F60_TPS25751_F8091166_raw.json
+```
+
+Decompile only what differs. `--changes-only` writes the records and fields that differ
+from the base, and `--extends` writes a config that changes the parent config named,
+with only what differs from the parent's build:
+
+```bash
+uv run --locked appconfig decompile <board>/base/F8091166_lowRegion.bin -o <board>/4S_VAPCELL_F60.yaml --changes-only --project base/4S_VAPCELL_F60_TPS25751_F8091166_raw.json
+```
+
+```bash
+uv run --locked appconfig decompile <board>/4S_VAPCELL_F60_SLEEP1000_lowRegion.bin -o <board>/4S_VAPCELL_F60_SLEEP1000.yaml --extends 4S_VAPCELL_F60.yaml
+```
+
+Print the whole configuration a config builds, with the file that set each field:
+
+```bash
+uv run --locked appconfig resolve <board>/4S_VAPCELL_F60_SLEEP1000.yaml
 ```
 
 Build the outputs named in the config's `outputs` section:

@@ -1083,10 +1083,16 @@ Decision:
   version control. The tool reads and writes it with ruamel.yaml, which keeps comments
   on a write and rejects duplicate keys, a mistake YAML parsers otherwise resolve
   silently.
-- The file is complete. It lists every record the image holds, and a record of the base
-  that the file leaves out is dropped. A record given by field lists every field,
-  RESERVED and `tool_hidden` included, so the file alone states every bit that boots. A
-  record the tool cannot decode is given as raw `hex`.
+- A file holds only what it changes. A root changes the base image; another file names
+  its parent in `extends` and inherits `base`, `firmware`, and `register_data`. The
+  build starts from the base image's records and applies each file of the chain, root
+  first: a field replaces the inherited value, a `hex` record replaces the record, and
+  `null` drops it. A record the image below does not hold lists every field. This
+  replaced the first rule, that every file lists every record and field: a variant
+  repeated about 800 lines to change one, and its one change was hard to see. A file
+  alone no longer states every bit that boots, so `appconfig resolve` prints the
+  resolved configuration with the file that set each field. A record the tool cannot
+  decode is given as raw `hex`.
 - Fields are keyed by the register data's `key`, registers by its offset form (`70h`).
   A value is a count in the data's hex form (`12Ch`), a quantity (`3.00 A`), or an
   object that adds a `note` and an `unlock` reason. A quantity is allowed only on a

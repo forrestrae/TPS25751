@@ -1,4 +1,4 @@
-"""The `appconfig` command: decompile, build, check, upload, diff, and show.
+"""The `appconfig` command: decompile, build, check, upload, resolve, diff, and show.
 
 Exit 0 on success, 1 on a rejected input. Errors name the file, the register, and the
 field where they apply. Warnings (register data that differs from the one a config was
@@ -18,7 +18,7 @@ from pathlib import Path
 from . import registers as regs
 from . import upload
 from .config import (Config, ConfigError, build, format_hex_word, load_config, load_data, low_region_of,
-                     output_paths, sha256_file)
+                     output_paths, resolve_records, sha256_file)
 from .image import DEFAULT_PORTS, FIRMWARE_VERSION, AppConfigImage, Record, regions, word
 
 LOCKED_HEADING = ("# Locked: tool_hidden fields. A value that differs from the base image",
@@ -60,7 +60,16 @@ class Stats:
 
 
 def field_lines(register: regs.Register, f: regs.Field, count: int, stats: Stats, indent: str,
-                record: dict[str, int] | None = None) -> list[tuple[str, str | None]]:
+                record: dict[str, int] | None = None, origin: str | None = None) -> list[tuple[str, str | None]]:
+    lines = _field_lines(register, f, count, stats, indent, record)
+    if origin is not None:
+        text, comment = lines[0]
+        lines[0] = (text, f"{comment}; from {origin}" if comment else f"from {origin}")
+    return lines
+
+
+def _field_lines(register: regs.Register, f: regs.Field, count: int, stats: Stats, indent: str,
+                 record: dict[str, int] | None = None) -> list[tuple[str, str | None]]:
     text = regs.format_value(f, count)
     stats.fields += 1
     if not f.subfields:
@@ -89,16 +98,24 @@ def aligned(lines: list[tuple[str, str | None]]) -> list[str]:
     return [t if c is None else f"{t.ljust(width)}  # {c}" for t, c in lines]
 
 
-def record_text(register: regs.Register | None, key: str, name: str | None, record: Record, stats: Stats) \
-        -> list[str]:
+def record_text(register: regs.Register | None, key: str, name: str | None, record: Record, stats: Stats,
+                only: set[str] | None = None, below: Record | None = None,
+                origins: dict[str, str] | None = None) -> list[str]:
+    """A record's YAML: every field, or with `only` the fields named. `below` is the record the
+    file changes, whose ports, offset, and flags are not repeated; `origins` names the file
+    that set each field, for a comment."""
     stats.records += 1
     out = [f"  {key}:", f"    name: {yq(name)}" if name else "    name: UNKNOWN"]
-    if record.ports != DEFAULT_PORTS:
+    ref = below or Record(DEFAULT_PORTS, record.address, 0, 0, b"")
+    if record.ports != ref.ports:
         out.append(f"    ports: {format_hex_word(record.ports)}")
-    if record.offset:
+    if record.offset != ref.offset:
         out.append(f"    offset: {record.offset}")
-    if record.flags:
+    if record.flags != ref.flags:
         out.append(f"    flags: {record.flags}")
+    if only is not None and not only:
+        stats.hex_records += 1
+        return out + [f'    hex: "{record.data.hex(" ").upper()}"']
     reason = None
     if register is None:
         reason = "the register data has no register with this offset"
@@ -113,7 +130,11 @@ def record_text(register: regs.Register | None, key: str, name: str | None, reco
         scratch = Stats()
         editable, locked = [], []
         for f in register.fields:
-            (locked if f.hidden else editable).extend(field_lines(register, f, values[f.key], scratch, "      ", values))
+            if only is not None and f.key not in only:
+                continue
+            origin = None if origins is None else origins.get(f.key, "base")
+            (locked if f.hidden else editable).extend(
+                field_lines(register, f, values[f.key], scratch, "      ", values, origin))
         plain = {}
         # Verify the text rebuilds the record before committing to it.
         for f in register.fields:
@@ -142,47 +163,87 @@ def record_text(register: regs.Register | None, key: str, name: str | None, reco
             return out + body
     stats.hex_records += 1
     stats.notes.append(f"{key}: hex, {reason}")
-    out.append(f"    hex: {record.data.hex(' ').upper()}  # not given by field: {reason}")
+    out.append(f'    hex: "{record.data.hex(" ").upper()}"  # not given by field: {reason}')
     return out
 
 
-def decompile_text(low: bytes, data: regs.RegisterData, base_path: str, input_name: str, title: str,
-                   base_sha: str, project: tuple[str, str] | None = None) -> tuple[str, Stats]:
+def decompile_text(low: bytes, data: regs.RegisterData, base_path: str | None, input_name: str, title: str,
+                   base_sha: str | None, project: tuple[str, str] | None = None, *,
+                   extends: str | None = None, below: AppConfigImage | None = None,
+                   ti_project: bool | None = None, description: str | None = None,
+                   origins: dict[tuple[int, str], str] | None = None,
+                   outputs: dict[str, str] | None = None) -> tuple[str, Stats]:
+    """A config for the low region `low`.
+
+    With `below`, the image the config changes, only the records and fields that differ
+    from it are written, and a record `low` lacks is written as null. A root names the base
+    in `base`; with `extends` the file names its parent instead and inherits the rest.
+    `origins` adds the file that set each field to its comment, for `resolve`.
+    """
     image = AppConfigImage(low)
     stats = Stats()
     stem = title
     lines = [
         "# yaml-language-server: $schema=<path to tools/appconfig/schema/appconfig.schema.json>",
-        "# TPS25751 app config for one board, written by `appconfig decompile`. Field keys are the",
-        "# register data's `key`; a value is <hex>h, a quantity such as 3.00 A for a field whose scale",
-        "# has a unit, or {value, note, unlock}. Comments give the display name and the meaning.",
+        "# TPS25751 app config, written by `appconfig decompile`. Field keys are the register",
+        "# data's `key`; a value is <hex>h, a quantity such as 3.00 A for a field whose scale has a",
+        "# unit, or {value, note, unlock}. Comments give the display name and the meaning.",
         "schema_version: 1",
         f"title: {yq(title)}",
-        f"description: {json.dumps(f'Decompiled from {input_name}.')}",
+        f"description: {json.dumps(description or f'Decompiled from {input_name}.')}",
         "device: TPS25751",
-        "register_data:",
-        f"  sources: [{', '.join(data.sources)}]",
-        f"  sha256: {data.sha256}",
-        f"firmware: {format_hex_word(word(low, FIRMWARE_VERSION))}",
-        "base:",
-        f"  path: {base_path}",
-        f"  sha256: {base_sha}",
     ]
-    if project is not None:
-        lines += ["  project:", f"    path: {project[0]}", f"    sha256: {project[1]}"]
-    lines += [
-        "outputs:",
-        f"  low_region: build/{stem}_lowRegion.bin",
-        f"  full_flash: build/{stem}_fullFlash.bin",
-        f"  header: build/{stem}_patch_bundle.h",
-    ]
-    if project is not None:
-        lines.append(f"  ti_project: build/{stem}_raw.json")
-    lines.append("registers:")
+    if extends is not None:
+        lines.append(f"extends: {extends}")
+    else:
+        lines += [
+            "register_data:",
+            f"  sources: [{', '.join(data.sources)}]",
+            f"  sha256: {data.sha256}",
+            f"firmware: {format_hex_word(word(low, FIRMWARE_VERSION))}",
+            "base:",
+            f"  path: {base_path}",
+            f"  sha256: {base_sha}",
+        ]
+        if project is not None:
+            lines += ["  project:", f"    path: {project[0]}", f"    sha256: {project[1]}"]
+    if outputs is not None:
+        lines += ["outputs:"] + [f"  {k}: {v}" for k, v in outputs.items()]
+    else:
+        lines += [
+            "outputs:",
+            f"  low_region: build/{stem}_lowRegion.bin",
+            f"  full_flash: build/{stem}_fullFlash.bin",
+            f"  header: build/{stem}_patch_bundle.h",
+        ]
+        if (project is not None) if ti_project is None else ti_project:
+            lines.append(f"  ti_project: build/{stem}_raw.json")
+    body: list[str] = []
     for record in image.records:
         key = regs.register_key(record.address)
         register = data.registers.get(key)
-        lines += record_text(register, key, register.name if register else None, record, stats)
+        name = register.name if register else None
+        ref = below.find(record.address) if below is not None else None
+        only = None
+        if ref is not None:
+            if ref.data == record.data and (ref.ports, ref.offset, ref.flags) == \
+                    (record.ports, record.offset, record.flags):
+                continue
+            try:
+                old, new = register.decode(ref.data), register.decode(record.data)
+                only = {f.key for f in register.fields if old[f.key] != new[f.key]}
+            except (AttributeError, regs.RegisterError):
+                only = None
+        record_origins = None
+        if origins is not None:
+            record_origins = {f: o for (a, f), o in origins.items() if a == record.address}
+        body += record_text(register, key, name, record, stats, only, ref, record_origins)
+    if below is not None:
+        for record in below.records:
+            if image.find(record.address) is None:
+                key = regs.register_key(record.address)
+                body.append(f"  {key}: null")
+    lines += ["registers:"] + body if body else ["registers: {}"]
     return "\n".join(lines) + "\n", stats
 
 
@@ -209,7 +270,11 @@ def cmd_decompile(args) -> int:
         raise ConfigError(f"{args.input}: {e}") from e
     out_dir = args.output.parent
     base_sha = sha256_file(low)
-    if args.base is not None:
+    if args.extends is not None:
+        if args.base is not None or args.project is not None:
+            raise ConfigError("--extends inherits the base and the project; give neither --base nor --project")
+        base_path = None
+    elif args.base is not None:
         base_path = args.base
         existing = out_dir / base_path
         if existing.exists():
@@ -231,7 +296,21 @@ def cmd_decompile(args) -> int:
         except OSError as e:
             raise ConfigError(f"{existing}: --project: cannot read: {e.strerror}") from e
         project = (args.project, sha256_file(project_raw))
-    text, stats = decompile_text(low, data, base_path, args.input.name, args.output.stem, base_sha, project)
+    if args.extends is not None:
+        parent = load_config(out_dir / args.extends)
+        parent_built = build(parent, data)
+        below = AppConfigImage(parent_built.low_region)
+        if not same_but_records(parent_built.low_region, low):
+            raise ConfigError(f"{args.input}: differs from {args.extends} outside the app config records "
+                              "(code patch, header, or bin table)")
+        text, stats = decompile_text(low, data, None, args.input.name, args.output.stem, None, extends=args.extends,
+                                     below=below, ti_project=parent_built.ti_project is not None)
+    else:
+        below = None
+        if args.changes_only:
+            below = AppConfigImage((out_dir / base_path).read_bytes() if (out_dir / base_path).exists() else low)
+        text, stats = decompile_text(low, data, base_path, args.input.name, args.output.stem, base_sha, project,
+                                     below=below)
     args.output.write_text(text)
     # The file must rebuild the input's low region, or it is not written as correct.
     try:
@@ -247,6 +326,33 @@ def cmd_decompile(args) -> int:
           f"({len(text.splitlines())} lines)")
     for note in stats.notes:
         print(f"  {note}")
+    return 0
+
+
+# ---- resolve -----------------------------------------------------------------------
+
+def cmd_resolve(args) -> int:
+    """Print the config with its chain applied: every record and field, each marked with its file."""
+    cfg = load_config(args.config)
+    data = load_data(args.registers)
+    built = build(cfg, data)
+    for w in built.warnings:
+        warn(w)
+    base, owner = cfg.inherited("base")
+    base_image = AppConfigImage(owner.resolve(base["path"]).read_bytes())
+    _, setters = resolve_records(cfg, data, base_image)
+    origins = {key: relative_path(s.path, cfg.directory) for key, s in setters.items()}
+    project = base.get("project")
+    if project is not None:
+        project = (relative_path(owner.resolve(project["path"]), cfg.directory), project["sha256"])
+    text, _ = decompile_text(built.low_region, data, relative_path(owner.resolve(base["path"]), cfg.directory),
+                             cfg.path.name, cfg.doc["title"], base["sha256"], project,
+                             description=cfg.doc.get("description"), origins=origins,
+                             outputs=dict(cfg.doc["outputs"]))
+    lines = text.splitlines()
+    chain = " -> ".join(relative_path(c.path, cfg.directory) for c in cfg.chain)
+    lines.insert(4, f"# Resolved from {chain}. A field marked \"from base\" keeps the base image's value.")
+    print("\n".join(lines))
     return 0
 
 
@@ -400,7 +506,8 @@ def cmd_show(args) -> int:
     cfg_base = None
     if args.file.suffix.lower() in (".yaml", ".yml"):
         cfg = load_config(args.file)
-        cfg_base = AppConfigImage(cfg.resolve(cfg.doc["base"]["path"]).read_bytes())
+        base, owner = cfg.inherited("base")
+        cfg_base = AppConfigImage(owner.resolve(base["path"]).read_bytes())
     print(f"{args.file}: firmware {word(image.image, FIRMWARE_VERSION):X}h, {len(image.records)} records")
     for record in image.records:
         key = regs.register_key(record.address)
@@ -460,6 +567,9 @@ def parser() -> argparse.ArgumentParser:
                                   "(default: the input, for a low-region image)")
     d.add_argument("--project", help="TI project file (_raw.json) of the base, relative to the output; "
                                      "the config then also builds outputs.ti_project")
+    d.add_argument("--extends", help="parent config, relative to the output; write only what differs from it")
+    d.add_argument("--changes-only", action="store_true",
+                   help="write only the records and fields that differ from the base")
     d.set_defaults(run=cmd_decompile)
     for name, run, help_ in (("build", cmd_build, "write the low region, full flash, header, and TI project file"),
                              ("check", cmd_check, "exit 1 if an output file is stale")):
@@ -477,6 +587,9 @@ def parser() -> argparse.ArgumentParser:
                    help="with --target eeprom: leave LED_BUILTIN alone; the serial log is the only status")
     u.add_argument("--compile-only", action="store_true", help="compile the sketch with the image; do not upload")
     u.set_defaults(run=cmd_upload)
+    r = sub.add_parser("resolve", help="print a config with its chain applied, each field marked with its file")
+    r.add_argument("config", type=Path)
+    r.set_defaults(run=cmd_resolve)
     df = sub.add_parser("diff", help="field-level differences between two configs or images")
     df.add_argument("a", type=Path)
     df.add_argument("b", type=Path)

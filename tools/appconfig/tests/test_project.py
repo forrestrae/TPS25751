@@ -81,7 +81,7 @@ def test_dropping_a_record_is_an_error(proj):
     for key, text in (("70h", "the configuration drops it; TI's tool would keep it"),
                       ("64h", "derived by TI's tool and the configuration drops it")):
         def change(doc, key=key):
-            del doc["registers"][key]
+            doc["registers"][key] = None
         with pytest.raises(ConfigError, match=text):
             build(load_config(edit(proj / "board.yaml", change)))
 

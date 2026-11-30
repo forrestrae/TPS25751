@@ -1,19 +1,19 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "TPS25751 app config",
-  "description": "One board's TPS25751 boot configuration: every record of the EEPROM app config block, built byte for byte by tools/appconfig. This schema checks the shape only. It defines no register and no field: register offsets, register names, field keys, bit ranges, value tables, scale limits, and the tool_hidden lock come from the merged register data of device-register-mcp-server and are checked by the tool.",
+  "description": "One board's TPS25751 boot configuration, built byte for byte by tools/appconfig: the records it changes from its parent config or, for a root, from the base image. This schema checks the shape only. It defines no register and no field: register offsets, register names, field keys, bit ranges, value tables, scale limits, and the tool_hidden lock come from the merged register data of device-register-mcp-server and are checked by the tool.",
   "type": "object",
   "required": [
     "schema_version",
     "title",
     "device",
-    "register_data",
-    "firmware",
-    "base",
-    "outputs",
-    "registers"
+    "outputs"
   ],
   "properties": {
+    "extends": {
+      "$ref": "#/$defs/path",
+      "description": "The config this file changes, relative to this file. The file inherits base, firmware, and register_data from it, and its registers apply over the parent's records. A file without extends is a root: it names the base image in base."
+    },
     "schema_version": {
       "const": 1,
       "description": "Version of this file format."
@@ -117,13 +117,15 @@
     },
     "registers": {
       "type": "object",
-      "description": "Every record of the image, keyed by the register's offset in the register data's form, such as 70h. A record in the base image and not listed here is dropped from the build.",
-      "minProperties": 1,
+      "description": "The records this file changes, keyed by the register's offset in the register data's form, such as 70h. Every other record, and every field a record does not list, comes from the parent config or, for a root, from the base image. A field replaces the inherited value, a hex record replaces the record, and null drops the record.",
       "propertyNames": {
         "$ref": "#/$defs/registerKey"
       },
       "additionalProperties": {
-        "$ref": "#/$defs/register"
+        "anyOf": [
+          { "$ref": "#/$defs/register" },
+          { "type": "null", "description": "Drops the record from the image." }
+        ]
       }
     }
   },
@@ -134,8 +136,12 @@
       "then": { "properties": { "outputs": { "required": ["ti_project"] } } }
     },
     {
-      "if": { "properties": { "outputs": { "required": ["ti_project"] } }, "required": ["outputs"] },
+      "if": { "properties": { "outputs": { "required": ["ti_project"] } }, "required": ["outputs"], "not": { "required": ["extends"] } },
       "then": { "properties": { "base": { "required": ["project"] } } }
+    },
+    {
+      "if": { "not": { "required": ["extends"] } },
+      "then": { "required": ["base", "firmware", "register_data"] }
     }
   ],
   "$defs": {
@@ -231,7 +237,7 @@
     },
     "register": {
       "type": "object",
-      "description": "One app config record. Give it by field, every field of the register listed, or as raw bytes in hex, not both.",
+      "description": "One app config record. Give it by field, the fields it changes, or as raw bytes in hex, not both. A record the image below does not hold lists every field of the register.",
       "required": ["name"],
       "properties": {
         "name": {

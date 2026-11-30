@@ -418,7 +418,8 @@ def build(cfg: Config, data: regs.RegisterData | None = None) -> Built:
     ti_project = None
     if project is not None:
         try:
-            ti_project = build_project(project, original, AppConfigImage(low), str(cfg.path))
+            listed = tuple((int(k[:-1], 16), data.register(k).length) for k in data.project_registers)
+            ti_project = build_project(project, original, AppConfigImage(low), str(cfg.path), listed)
         except ProjectError as e:
             raise ConfigError(str(e)) from e
     return Built(low, flash, header, warnings, ti_project)

@@ -513,11 +513,15 @@ def _register(raw: dict) -> Register:
 class RegisterData:
     """The merged register data: its SHA-256, its source ids, and its registers by offset."""
 
-    def __init__(self, path: Path, sha256: str, sources: list[str], registers: dict[str, Register]):
+    def __init__(self, path: Path, sha256: str, sources: list[str], registers: dict[str, Register],
+                 project_registers: tuple[str, ...] = ()):
         self.path = path
         self.sha256 = sha256
         self.sources = sources
         self.registers = registers
+        # The registers TI's project file lists, in address order: the tool's CONFIG registers
+        # it does not hide (tool.mode CONFIG, exposure not tool_hidden).
+        self.project_registers = project_registers
 
     def register(self, key: str) -> Register:
         try:
@@ -545,5 +549,8 @@ def load_register_data(path: str | Path | None = None, schema_path: str | Path |
     for r in doc["registers"]:
         reg = _register(r)
         registers[reg.key] = reg
+    project = tuple(sorted((r["offset"] for r in doc["registers"]
+                            if (r.get("tool") or {}).get("mode") == "CONFIG" and r.get("exposure") != "tool_hidden"),
+                           key=lambda k: int(k[:-1], 16)))
     return RegisterData(path, hashlib.sha256(raw).hexdigest(), [s["id"] for s in doc.get("sources", [])],
-                        registers)
+                        registers, project)

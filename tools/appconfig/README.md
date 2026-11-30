@@ -189,6 +189,12 @@ project file cannot carry:
 - A record the config drops.
 - A changed ports, offset, or flags byte.
 
+A project file that holds only the questionnaire, as TI's tool saves one before any
+register is set, works too. The build then writes `selected_ace` itself: the tool's CONFIG
+registers the register data does not hide, in address order, with zeros for a register
+the image does not hold. That is TI's own list; for the 4S_VAPCELL_F60 exports the result
+equals TI's project file byte for byte.
+
 TI's tool takes the records as written. The project file built for
 4S_VAPCELL_F60_SLEEP1000, which changes 70h, was loaded into TI's tool 2.0.2 and exported
 again. The exported low region, full flash, and project file equal the build byte for

@@ -134,3 +134,21 @@ def test_changed_ports_of_a_stored_record_is_an_error():
         pytest.skip("first record is derived")
     with pytest.raises(ProjectError, match="ports, offset, or flags"):
         build_project(project, base, built, "p")
+
+
+def test_a_questionnaire_only_project_gets_its_entries_from_the_register_data(work, data):  # noqa: F811
+    questionnaire = {"questionnaire": fixture_project()["questionnaire"]}
+    (work / "q_raw.json").write_bytes(tool_text(questionnaire))
+    out = work / "q.yaml"
+    assert cli.main(["decompile", str(work / "base.bin"), "-o", str(out), "--project", "q_raw.json"]) == 0
+    raw = build(load_config(out)).ti_project
+    doc = json.loads(raw)
+    assert doc["questionnaire"] == questionnaire["questionnaire"]
+    listed = entries(raw)
+    assert [f"{a:X}h" for a in listed] == list(data.project_registers)
+    image = AppConfigImage(fixture_image())
+    for address, bytes_ in listed.items():
+        record = image.find(address)
+        expected = list(record.data) if record else [0] * data.register(f"{address:X}h").length
+        assert bytes_ == expected, f"{address:02X}h"
+    assert not DERIVED & set(listed)

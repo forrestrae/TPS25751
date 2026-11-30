@@ -218,7 +218,10 @@ def test_example_builds_on_the_fixture(tmp_path, data):
 
 
 def workspace_configs() -> list[Path]:
-    return sorted(WORKSPACE.glob("*.yaml")) if WORKSPACE.is_dir() else []
+    """The configs in the workspace: a board folder, or a folder of board folders."""
+    if not WORKSPACE.is_dir():
+        return []
+    return sorted([*WORKSPACE.glob("*.yaml"), *WORKSPACE.glob("*/*.yaml")])
 
 
 @pytest.mark.skipif(not workspace_configs(), reason="no board workspace at tools/appconfig/workspace")

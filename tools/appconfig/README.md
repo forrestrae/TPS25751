@@ -115,10 +115,11 @@ A change to a configuration is then a reviewed diff of its YAML file, with the r
 beside the change.
 
 To run the commands and the tests against your own workspace, link it as `workspace` in
-this directory. Git ignores the link:
+this directory. The link can point at a board folder or at a folder of board folders. Git
+ignores the link:
 
 ```bash
-ln -s <board> workspace
+ln -s <board or folder of boards> workspace
 ```
 
 ## Tests

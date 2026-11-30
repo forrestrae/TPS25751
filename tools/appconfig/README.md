@@ -116,8 +116,10 @@ project file cannot carry:
 - A record the config drops.
 - A changed ports, offset, or flags byte.
 
-The project file has not been loaded into TI's tool after a change yet. Before relying on
-it, load a changed project file, export the image, and compare it with the build.
+TI's tool takes the records as written. The project file built for
+4S_VAPCELL_F60_SLEEP1000, which changes 70h, was loaded into TI's tool 2.0.2 and exported
+again. The exported low region, full flash, and project file equal the build byte for
+byte, and the exported VIF has the same content as the base export's.
 
 Errors name the file, the register, and the field. Warnings, such as register data that
 differs from the one a config was written against, go to standard error and do not change

@@ -79,6 +79,25 @@ class Config:
             c = c.parent
         return out[::-1]
 
+    def base_entry(self, key: str) -> tuple[object, "Config"] | tuple[None, None]:
+        """One key of `base` and the file that gives it, nearest first.
+
+        `base` merges by key along the chain: a child can give `base.project` alone and
+        inherit the image. `path` and `sha256` always come together from one file.
+        """
+        for c in reversed(self.chain):
+            base = c.doc.get("base") or {}
+            if key in base:
+                return base[key], c
+        return None, None
+
+    def base_image(self) -> tuple[dict, "Config"]:
+        """The `base` of the file that names the base image, and that file."""
+        _, owner = self.base_entry("path")
+        if owner is None:
+            raise ConfigError(f"{self.path}: no file of the chain gives base.path")
+        return owner.doc["base"], owner
+
     def inherited(self, key: str) -> tuple[dict | str, "Config"]:
         """A top-level value and the file that gives it, nearest first."""
         for c in reversed(self.chain):
@@ -178,7 +197,7 @@ def _check_header(cfg: Config, data: regs.RegisterData) -> list[str]:
 
 
 def read_base(cfg: Config) -> tuple[Path, bytes]:
-    base, owner = cfg.inherited("base")
+    base, owner = cfg.base_image()
     cfg_firmware, firmware_owner = cfg.inherited("firmware")
     path = owner.resolve(base["path"])
     try:
@@ -208,8 +227,7 @@ def code_patch(image: bytes) -> bytes:
 
 def check_ti_firmware(cfg: Config, base_raw: bytes) -> None:
     """With base.ti_firmware, the base's firmware version and code patch must equal TI's release file."""
-    base, owner = cfg.inherited("base")
-    ti = base.get("ti_firmware")
+    ti, owner = cfg.base_entry("ti_firmware")
     if ti is None:
         return
     path = owner.resolve(ti["path"])
@@ -232,8 +250,7 @@ def check_ti_firmware(cfg: Config, base_raw: bytes) -> None:
 
 def read_project(cfg: Config) -> dict | None:
     """TI's project file named by base.project, checked against its SHA-256, or None."""
-    base, owner = cfg.inherited("base")
-    project = base.get("project")
+    project, owner = cfg.base_entry("project")
     wants = "ti_project" in cfg.doc["outputs"]
     if project is None:
         if wants:
@@ -330,8 +347,15 @@ def resolve_records(cfg: Config, data: regs.RegisterData, base: AppConfigImage) 
                                   "not 1 to 64")
             old = current or Record(DEFAULT_PORTS, address, 0, 0, b"")
             ports = int(entry["ports"][:-1], 16) if "ports" in entry else old.ports
-            records[address] = Record(ports, address, entry.get("offset", old.offset),
-                                      entry.get("flags", old.flags), payload)
+            record = Record(ports, address, entry.get("offset", old.offset), entry.get("flags", old.flags), payload)
+            if current is None:
+                # A record new to the image goes in address order, where TI's tool puts it.
+                items = list(records.items())
+                at = next((i for i, (a, _) in enumerate(items) if a > address), len(items))
+                items.insert(at, (address, record))
+                records = dict(items)
+            else:
+                records[address] = record
     _check_locks(records, setters, data, base)
     return list(records.values()), setters
 
@@ -376,9 +400,9 @@ def build(cfg: Config, data: regs.RegisterData | None = None) -> Built:
         base = AppConfigImage(raw)
         original = AppConfigImage(raw)
     except ValueError as e:
-        raise ConfigError(f"{cfg.path}: base {cfg.inherited('base')[0]['path']}: {e}") from e
+        raise ConfigError(f"{cfg.path}: base {cfg.base_image()[0]['path']}: {e}") from e
     if not base.simple:
-        raise ConfigError(f"{cfg.path}: base {cfg.inherited('base')[0]['path']} has every-device records or a "
+        raise ConfigError(f"{cfg.path}: base {cfg.base_image()[0]['path']} has every-device records or a "
                           "register listed for more than one port mask, the layout of TI's firmware template; "
                           "use a tool export as base, and the template as base.ti_firmware")
     check_ti_firmware(cfg, raw)

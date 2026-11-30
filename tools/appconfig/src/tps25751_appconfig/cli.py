@@ -342,13 +342,13 @@ def cmd_resolve(args) -> int:
     built = build(cfg, data)
     for w in built.warnings:
         warn(w)
-    base, owner = cfg.inherited("base")
+    base, owner = cfg.base_image()
     base_image = AppConfigImage(owner.resolve(base["path"]).read_bytes())
     _, setters = resolve_records(cfg, data, base_image)
     origins = {key: relative_path(s.path, cfg.directory) for key, s in setters.items()}
-    project = base.get("project")
+    project, project_owner = cfg.base_entry("project")
     if project is not None:
-        project = (relative_path(owner.resolve(project["path"]), cfg.directory), project["sha256"])
+        project = (relative_path(project_owner.resolve(project["path"]), cfg.directory), project["sha256"])
     text, _ = decompile_text(built.low_region, data, relative_path(owner.resolve(base["path"]), cfg.directory),
                              cfg.path.name, cfg.doc["title"], base["sha256"], project,
                              description=cfg.doc.get("description"), origins=origins,
@@ -521,7 +521,7 @@ def cmd_show(args) -> int:
     cfg_base = None
     if args.file.suffix.lower() in (".yaml", ".yml"):
         cfg = load_config(args.file)
-        base, owner = cfg.inherited("base")
+        base, owner = cfg.base_image()
         cfg_base = AppConfigImage(owner.resolve(base["path"]).read_bytes())
     extra_count = f", {len(image.every_device)} every-device records" if image.every_device else ""
     print(f"{args.file}: firmware {word(image.image, FIRMWARE_VERSION):X}h, {len(image.records)} records"

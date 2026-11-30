@@ -34,9 +34,12 @@ records. The build starts from the base image and applies each file, root first:
   subfields it does not list.
 - A `hex` record replaces the record's bytes.
 - `null` drops the record.
-- A record the image below does not hold lists every field of the register.
+- A record the image below does not hold lists every field of the register. It goes in
+  address order among the others, where TI's tool puts it.
 
-Each file gives its own `title` and `outputs`. A variant of a board configuration is then
+`base` is inherited key by key, so a child can give `base.project` alone, its own TI
+project file, and inherit the image; `path` and `sha256` always come together. Each file
+gives its own `title` and `outputs`. A variant of a board configuration is then
 a short file:
 
 ```yaml

@@ -211,3 +211,38 @@ def test_resolve_marks_each_field_and_rebuilds_the_image(work, data, capsys):  #
     assert "from board.yaml" in text or "from base" in text
     (work / "resolved.yaml").write_text(text.replace("build/sleep", "build/resolved"))
     assert build(load_config(work / "resolved.yaml")).low_region == build(load_config(path)).low_region
+
+
+def test_a_child_gives_base_project_alone_and_inherits_the_image(work):  # noqa: F811
+    from test_project import fixture_project, tool_text
+    import hashlib
+    raw = tool_text(fixture_project())
+    (work / "base_raw.json").write_bytes(raw)
+    sha = hashlib.sha256(raw).hexdigest()
+    extra = f"base:\n  project:\n    path: base_raw.json\n    sha256: {sha}\n"
+    path = child(work, "proj.yaml", "board.yaml", extra=extra)
+    path.write_text(path.read_text().replace("  header: build/proj.h\n",
+                                             "  header: build/proj.h\n  ti_project: build/proj_raw.json\n"))
+    cfg = load_config(path)
+    assert cfg.base_image()[1].path.name == "board.yaml"
+    assert cfg.base_entry("project")[1].path.name == "proj.yaml"
+    built = build(cfg)
+    assert built.low_region == fixture_image() and built.ti_project == raw
+
+
+def test_a_child_base_path_needs_its_sha256(work):  # noqa: F811
+    path = child(work, "half.yaml", "board.yaml", extra="base:\n  path: base.bin\n")
+    with pytest.raises(ConfigError, match="sha256"):
+        load_config(path)
+
+
+def test_a_record_new_to_the_image_goes_in_address_order(work):  # noqa: F811
+    image = AppConfigImage(fixture_image())
+    addresses = [r.address for r in image.records]
+    middle = addresses[len(addresses) // 2]
+    child(work, "drop.yaml", "board.yaml", f"  {middle:X}h: null\n")
+    from tps25751_appconfig import cli
+    assert cli.main(["decompile", str(work / "base.bin"), "-o", str(work / "back.yaml"),
+                     "--extends", "drop.yaml"]) == 0
+    built = AppConfigImage(build(load_config(work / "back.yaml")).low_region)
+    assert [r.address for r in built.records] == addresses

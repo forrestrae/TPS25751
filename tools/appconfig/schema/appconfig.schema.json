@@ -58,8 +58,8 @@
     },
     "base": {
       "type": "object",
-      "description": "The TI tool export the build starts from. It supplies the code patch, the app config block header, and the bin table, and it is the reference the tool_hidden lock compares against.",
-      "required": ["path", "sha256"],
+      "description": "The TI tool export the build starts from. It supplies the code patch, the app config block header, and the bin table, and it is the reference the tool_hidden lock compares against. A root gives path and sha256. A file with extends inherits base key by key and may give any of its keys, such as project alone; path and sha256 come together.",
+      "dependentRequired": { "path": ["sha256"], "sha256": ["path"] },
       "properties": {
         "path": {
           "$ref": "#/$defs/path",
@@ -157,7 +157,10 @@
     },
     {
       "if": { "not": { "required": ["extends"] } },
-      "then": { "required": ["base", "firmware", "register_data"] }
+      "then": {
+        "required": ["base", "firmware", "register_data"],
+        "properties": { "base": { "required": ["path", "sha256"] } }
+      }
     }
   ],
   "$defs": {

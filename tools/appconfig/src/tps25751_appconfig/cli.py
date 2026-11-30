@@ -145,7 +145,7 @@ def record_text(register: regs.Register | None, key: str, name: str | None, reco
 
 
 def decompile_text(low: bytes, data: regs.RegisterData, base_path: str, input_name: str, title: str,
-                   base_sha: str) -> tuple[str, Stats]:
+                   base_sha: str, project: tuple[str, str] | None = None) -> tuple[str, Stats]:
     image = AppConfigImage(low)
     stats = Stats()
     stem = title
@@ -165,12 +165,18 @@ def decompile_text(low: bytes, data: regs.RegisterData, base_path: str, input_na
         "base:",
         f"  path: {base_path}",
         f"  sha256: {base_sha}",
+    ]
+    if project is not None:
+        lines += ["  project:", f"    path: {project[0]}", f"    sha256: {project[1]}"]
+    lines += [
         "outputs:",
         f"  low_region: build/{stem}_lowRegion.bin",
         f"  full_flash: build/{stem}_fullFlash.bin",
         f"  header: build/{stem}_patch_bundle.h",
-        "registers:",
     ]
+    if project is not None:
+        lines.append(f"  ti_project: build/{stem}_raw.json")
+    lines.append("registers:")
     for record in image.records:
         key = regs.register_key(record.address)
         register = data.registers.get(key)
@@ -215,7 +221,15 @@ def cmd_decompile(args) -> int:
     else:
         raise ConfigError(f"{args.input}: a full-flash image needs --base, the path of its low region "
                           "to write in the file")
-    text, stats = decompile_text(low, data, base_path, args.input.name, args.output.stem, base_sha)
+    project = None
+    if args.project is not None:
+        existing = out_dir / args.project
+        try:
+            project_raw = existing.read_bytes()
+        except OSError as e:
+            raise ConfigError(f"{existing}: --project: cannot read: {e.strerror}") from e
+        project = (args.project, sha256_file(project_raw))
+    text, stats = decompile_text(low, data, base_path, args.input.name, args.output.stem, base_sha, project)
     args.output.write_text(text)
     # The file must rebuild the input's low region, or it is not written as correct.
     try:
@@ -248,8 +262,7 @@ def _load_and_build(args) -> tuple[Config, "object"]:
 def cmd_build(args) -> int:
     cfg, built = _load_and_build(args)
     paths = output_paths(cfg)
-    contents = {"low_region": built.low_region, "full_flash": built.full_flash,
-                "header": built.header.encode()}
+    contents = built.contents()
     for kind, path in paths.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(contents[kind])
@@ -259,8 +272,7 @@ def cmd_build(args) -> int:
 
 def cmd_check(args) -> int:
     cfg, built = _load_and_build(args)
-    contents = {"low_region": built.low_region, "full_flash": built.full_flash,
-                "header": built.header.encode()}
+    contents = built.contents()
     stale = []
     for kind, path in output_paths(cfg).items():
         if not path.exists():
@@ -413,8 +425,10 @@ def parser() -> argparse.ArgumentParser:
     d.add_argument("-o", "--output", type=Path, required=True)
     d.add_argument("--base", help="base path to write in the file, relative to the output "
                                   "(default: the input, for a low-region image)")
+    d.add_argument("--project", help="TI project file (_raw.json) of the base, relative to the output; "
+                                     "the config then also builds outputs.ti_project")
     d.set_defaults(run=cmd_decompile)
-    for name, run, help_ in (("build", cmd_build, "write the low region, full flash, and header"),
+    for name, run, help_ in (("build", cmd_build, "write the low region, full flash, header, and TI project file"),
                              ("check", cmd_check, "exit 1 if an output file is stale")):
         c = sub.add_parser(name, help=help_)
         c.add_argument("config", type=Path)

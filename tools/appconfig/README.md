@@ -2,8 +2,9 @@
 
 Builds the TPS25751 app config image, the block of the patch bundle that sets a board's
 boot configuration, from a YAML file per board configuration. The file is the source of
-truth: the tool writes the low-region image, the full-flash image, and the C header from
-it, byte for byte, on top of the base image that TI's customization tool exported. It
+truth: the tool writes the low-region image, the full-flash image, the C header, and
+optionally TI's project file from it, byte for byte, on top of the base image that TI's
+customization tool exported. It
 also decompiles an existing image into a file, shows and diffs configurations, and checks
 that built outputs are current. The design and its reasons are in ADR-017 in
 [ARCHITECTURE.md](../../docs/engineering/ARCHITECTURE.md).
@@ -69,7 +70,14 @@ decompile and names the field:
 uv run --locked appconfig decompile <board>/4S_VAPCELL_F60_SLEEP1000_lowRegion.bin -o <board>/4S_VAPCELL_F60_SLEEP1000.yaml --base base/F8091166_lowRegion.bin
 ```
 
-Build the three outputs named in the config's `outputs` section:
+Decompile with TI's project file, the `_raw.json` of the same export. The config then
+also builds `outputs.ti_project`, the project file with the config's records:
+
+```bash
+uv run --locked appconfig decompile <board>/base/F8091166_lowRegion.bin -o <board>/4S_VAPCELL_F60.yaml --project base/4S_VAPCELL_F60_TPS25751_F8091166_raw.json
+```
+
+Build the outputs named in the config's `outputs` section:
 
 ```bash
 uv run --locked appconfig build <board>/4S_VAPCELL_F60.yaml
@@ -94,6 +102,23 @@ defaults or the base marked:
 uv run --locked appconfig show <board>/4S_VAPCELL_F60.yaml
 ```
 
+## TI's project file
+
+TI's tool stores a configuration as a `_raw.json` project file: its questionnaire answers
+and one `selected_ace` entry per register it reads back, with the same bytes as the
+image's record. Load the built project file into TI's tool to finish a configuration
+there, for example to export the VIF. The build copies the questionnaire and the entries
+the config does not give from `base.project`. It stops with an error for a change the
+project file cannot carry:
+
+- A record of a register the tool derives and does not store, such as 95h, that differs
+  from the base. TI's tool would derive the base's value again.
+- A record the config drops.
+- A changed ports, offset, or flags byte.
+
+The project file has not been loaded into TI's tool after a change yet. Before relying on
+it, load a changed project file, export the image, and compare it with the build.
+
 Errors name the file, the register, and the field. Warnings, such as register data that
 differs from the one a config was written against, go to standard error and do not change
 the exit code.
@@ -106,6 +131,7 @@ with the built outputs next to them:
 ```
 <board>/
   base/F8091166_lowRegion.bin    TI export, never edited
+  base/<name>_raw.json           TI project file of the same export, never edited
   4S_VAPCELL_F60.yaml            one config per configuration
   4S_VAPCELL_F60_SLEEP1000.yaml
   build/                         written by build, compared by check

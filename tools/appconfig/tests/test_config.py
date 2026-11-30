@@ -230,5 +230,6 @@ def test_workspace_config_builds_its_outputs(config, data):
     cfg = load_config(config)
     built = build(cfg, data)
     paths = output_paths(cfg)
-    assert built.low_region == paths["low_region"].read_bytes()
-    assert built.full_flash == paths["full_flash"].read_bytes()
+    for kind, content in built.contents().items():
+        if kind != "header":  # the header names the build; the images and the project file must match
+            assert content == paths[kind].read_bytes(), kind

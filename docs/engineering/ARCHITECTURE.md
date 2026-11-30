@@ -1104,6 +1104,10 @@ Decision:
   the field is given as one value: the data does not confirm that the first rule wins.
   Active subfields that overlap are an error, and so is a layout that leaves set bits
   uncovered; `decompile` then writes the field as one value.
+- The build can also write TI's project file (`_raw.json`) from the base's, with the
+  configuration's records, so a configuration made here can be finished in TI's tool,
+  for example to export the VIF. A change the file cannot carry, such as one to a
+  register TI's tool derives, stops the build.
 - Register and field definitions come only from the merged data,
   `tps25751_registers_extracted.json`. The file's JSON Schema,
   `tools/appconfig/schema/appconfig.schema.json`, checks the shape and defines no

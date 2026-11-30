@@ -19,6 +19,7 @@ from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 
 from . import registers as regs
+from .project import ProjectError, build_project, parse_project
 from .image import DEFAULT_PORTS, FIRMWARE_VERSION, AppConfigImage, Record, full_flash, regions, word
 
 SCHEMA_PATH = Path(__file__).resolve().parents[2] / "schema" / "appconfig.schema.json"
@@ -67,6 +68,14 @@ class Built:
     full_flash: bytes
     header: str
     warnings: list[str] = field(default_factory=list)
+    ti_project: bytes | None = None
+
+    def contents(self) -> dict[str, bytes]:
+        """Each output's bytes, keyed as in the config's `outputs`."""
+        out = {"low_region": self.low_region, "full_flash": self.full_flash, "header": self.header.encode()}
+        if self.ti_project is not None:
+            out["ti_project"] = self.ti_project
+        return out
 
 
 def load_yaml(path: Path) -> dict:
@@ -153,6 +162,27 @@ def read_base(cfg: Config) -> tuple[Path, bytes]:
     return path, raw
 
 
+def read_project(cfg: Config) -> dict | None:
+    """TI's project file named by base.project, checked against its SHA-256, or None."""
+    project = cfg.doc["base"].get("project")
+    if project is None:
+        return None
+    path = cfg.resolve(project["path"])
+    try:
+        raw = path.read_bytes()
+    except OSError as e:
+        raise ConfigError(f"{cfg.path}: base.project.path {project['path']}: cannot read {path}: "
+                          f"{e.strerror}") from e
+    actual = sha256_file(raw)
+    if actual != project["sha256"]:
+        raise ConfigError(f"{cfg.path}: base.project.sha256 is {project['sha256']} in the file and "
+                          f"{actual} for {path}")
+    try:
+        return parse_project(raw, str(path))
+    except ProjectError as e:
+        raise ConfigError(str(e)) from e
+
+
 def _address(key: str) -> int:
     return int(key[:-1], 16)
 
@@ -200,12 +230,13 @@ def build_records(cfg: Config, data: regs.RegisterData, base: AppConfigImage) ->
 
 
 def build(cfg: Config, data: regs.RegisterData | None = None) -> Built:
-    """The three outputs of a config, in memory."""
+    """The outputs of a config, in memory."""
     data = data or load_data()
     warnings = _check_header(cfg, data)
     _, raw = read_base(cfg)
     try:
         base = AppConfigImage(raw)
+        original = AppConfigImage(raw)
     except ValueError as e:
         raise ConfigError(f"{cfg.path}: base {cfg.doc['base']['path']}: {e}") from e
     base.records = build_records(cfg, data, base)
@@ -216,7 +247,14 @@ def build(cfg: Config, data: regs.RegisterData | None = None) -> Built:
                                Path(cfg.doc["outputs"]["header"]).name)
     except ValueError as e:
         raise ConfigError(f"{cfg.path}: {e}") from e
-    return Built(low, flash, header, warnings)
+    project = read_project(cfg)
+    ti_project = None
+    if project is not None:
+        try:
+            ti_project = build_project(project, original, AppConfigImage(low), str(cfg.path))
+        except ProjectError as e:
+            raise ConfigError(str(e)) from e
+    return Built(low, flash, header, warnings, ti_project)
 
 
 def output_paths(cfg: Config) -> dict[str, Path]:

@@ -1051,9 +1051,9 @@ Decision:
   image under a new CRC. Every edit rewrites the length and the CRC before it returns.
 - Only the layout the tool writes is accepted: one-byte port masks and no every-device
   records. The bin table is moved, never parsed.
-- `scripts/appconfig_image.py` implements the same format on the host, for the build
-  scripts that turn an export into an EEPROM image. Both are tested against the CRC the
-  tool wrote into a real export.
+- `tools/appconfig` implements the same format on the host (`tps25751_appconfig.image`),
+  for the tool that builds an EEPROM image from config files (ADR-017). Both are tested
+  against the CRC the tool wrote into a real export.
 
 Consequences:
 

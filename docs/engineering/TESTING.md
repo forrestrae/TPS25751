@@ -430,11 +430,11 @@ binary into the header `examples/eeprom-update` embeds. It checks that the bytes
 trip, the declarations and the provenance comment (size, SHA-256, version word), that the
 output is reproducible and compiles as C++17, and that the script applies the checks of
 `TPS25751EepromUpdater::checkImage()` (Header_ID, minimum length, one region at most) and
-writes no header for a rejected file. `test_appconfig_image.py` covers
-`scripts/appconfig_image.py`. It reads the bytes of the native fixture in
+writes no header for a rejected file. The other files test the git workflow tooling.
+The host form of the app config format is tested in `tools/appconfig/tests/test_image.py`,
+which reads the bytes of the native fixture in
 `test/test_native/test_TPS25751AppConfigImage/AppConfigFixture.h` and expects the same CRCs
-as that suite, so the host editor and `TPS25751AppConfigImage` cannot drift apart. The
-other files test the git workflow tooling. The
+as that suite, so the tool and `TPS25751AppConfigImage` cannot drift apart. The
 verify gate runs this suite.
 
 ### Bench server tests

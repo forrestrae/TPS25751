@@ -16,7 +16,7 @@ change, and points to the place where the detail for each area lives.
 - The 4CC command-task interface, the I2Cc downstream-device proxy, the Patch Burst Mode
   loader, and the EEPROM updater are implemented and were run on hardware.
 - An editor for the app config block of a patch bundle (`TPS25751AppConfigImage`, and
-  `scripts/appconfig_image.py` on the host) changes the boot configuration without TI's
+  `tools/appconfig` on the host) changes the boot configuration without TI's
   tool. One edited image was written and booted on hardware (CONSTRAINTS.md).
 - `tools/appconfig` builds the EEPROM image from YAML config files on a TI export and
   uploads it through the example sketches; images it built were written and booted.

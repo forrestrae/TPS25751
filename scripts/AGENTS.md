@@ -110,11 +110,8 @@ The workflow needs a `PLATFORMIO_AUTH_TOKEN` repository secret, generated with
 
 `bin_to_header.py` turns a low-region binary into the header that
 `examples/eeprom-update` embeds, applying the image checks of
-`TPS25751EepromUpdater::checkImage()`. Its tests are in `scripts/tests/`.
+`TPS25751EepromUpdater::checkImage()`. Its tests are in `scripts/tests/`. `tools/appconfig`
+writes every header it builds through this script.
 
-`appconfig_image.py` is a command-line shim over `tools/appconfig`'s
-`tps25751_appconfig.image`. It shows and edits the app config block of a low-region
-binary (`show`, `edit --set REG=HEX --remove REG`) and builds the full-flash image
-(`full-flash`, or `edit --full-flash`). The format lives in the tool, which is checked
-against the native fixture of `TPS25751AppConfigImage`, so both are checked against the
-same CRC from TI's tool.
+Showing, editing, and building app config images is `tools/appconfig`'s
+(tools/appconfig/AGENTS.md); it replaced `appconfig_image.py`.

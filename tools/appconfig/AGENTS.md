@@ -68,5 +68,6 @@ checkout. Never write a field key, a bit range, or a value table from memory; ta
   examples/*.yaml`; every file in `schema/bad/` must fail.
 - Keep TI's files out of the repository. Tests build their images from the library's
   native fixture, `test/test_native/test_TPS25751AppConfigImage/AppConfigFixture.h`.
-- `scripts/appconfig_image.py` is a shim over `image.py`; its tests in `scripts/tests/`
-  must keep passing (scripts/AGENTS.md).
+- `build` writes each header through `scripts/bin_to_header.py`, so its image checks
+  apply. A change to that script changes every header; its tests are in `scripts/tests/`
+  (scripts/AGENTS.md).

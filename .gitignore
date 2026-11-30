@@ -24,6 +24,3 @@ __pycache__/
 # KM003C captures written by the meter server or km003c-capture; curated bundles live
 # under test/fixtures/pd-captures/
 captures/
-
-# Bench server virtual environment (uv)
-tools/pd-bench/.venv/

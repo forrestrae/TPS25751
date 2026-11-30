@@ -61,8 +61,30 @@ class Record:
                       (self.flags << 6) | (len(self.data) - 1)]) + self.data
 
 
+@dataclass
+class EveryDeviceRecord:
+    """A record with no ports byte and no offset: `{register, (flags << 6) | (length - 1), data...}`.
+
+    TI's firmware template (TPS2X7XX_F809.11.66.bin) starts its block with six of them,
+    counted at block offset 0x17. The tool's exports have none. The layout was read from
+    the template's bytes, which it accounts for to the last byte of the block.
+    """
+    address: int
+    flags: int
+    data: bytes
+
+    def encode(self) -> bytes:
+        return bytes([self.address, (self.flags << 6) | (len(self.data) - 1)]) + self.data
+
+
 class AppConfigImage:
-    """A low-region image whose app config block is parsed into records."""
+    """A low-region image whose app config block is parsed into records.
+
+    `every_device` holds the records without a ports byte, which come first; `records`
+    holds the others. TI's template also repeats a register for two port masks (0Fh and
+    F0h), so an address can appear in `records` more than once. `simple` says whether the
+    image has neither, the form the tool's exports take and the config build accepts.
+    """
 
     def __init__(self, image: bytes):
         if len(image) < MIN_IMAGE_SIZE:
@@ -82,18 +104,30 @@ class AppConfigImage:
         if not FIRST_RECORD <= length <= self.capacity:
             raise ValueError(f"app config length {length} is outside {FIRST_RECORD}..{self.capacity}")
         field = int.from_bytes(b[0x18:0x1A], "little")
-        if field & 0x8000 or b[0x17] != 0 or field & 0x3FF != FIRST_RECORD:
-            raise ValueError("app config layout not supported (four-byte ports or every-device records)")
+        if field & 0x8000 or field & 0x3FF != FIRST_RECORD:
+            raise ValueError("app config layout not supported (four-byte ports)")
         self.length = length
         self.stored_crc = word(b, 4)
         self.computed_crc = app_config_crc(bytes(b[:length]))
         bin_length = b[0x15] | (((b[0x19] & 0x7C) >> 2) << 8)
         if bin_length > length - FIRST_RECORD:
             raise ValueError("bin table longer than the block")
+        tail = set(b[length:])
+        self.fill = tail.pop() if len(tail) == 1 else 0  # the exports pad with 00, TI's template with FF
         self.header = bytes(b[:FIRST_RECORD])
         self.bin_table = bytes(b[length - bin_length:length])
         self.records: list[Record] = []
+        self.every_device: list[EveryDeviceRecord] = []
         at, end = FIRST_RECORD, length - bin_length
+        for _ in range(b[0x17]):
+            if end - at < 2:
+                raise ValueError(f"every-device record at block offset 0x{at:X} runs into the bin table")
+            n = (b[at + 1] & 0x3F) + 1
+            if end - at - 2 < n:
+                raise ValueError(f"every-device record 0x{b[at]:02X} at block offset 0x{at:X} runs into the "
+                                 "bin table")
+            self.every_device.append(EveryDeviceRecord(b[at], b[at + 1] >> 6, bytes(b[at + 2:at + 2 + n])))
+            at += 2 + n
         while at < end:
             if end - at < RECORD_HEADER:
                 raise ValueError(f"record header at block offset 0x{at:X} runs into the bin table")
@@ -103,6 +137,12 @@ class AppConfigImage:
             self.records.append(Record(b[at], b[at + 1], b[at + 2], b[at + 3] >> 6,
                                        bytes(b[at + RECORD_HEADER:at + RECORD_HEADER + n])))
             at += RECORD_HEADER + n
+
+    @property
+    def simple(self) -> bool:
+        """No every-device record and no register listed twice."""
+        addresses = [r.address for r in self.records]
+        return not self.every_device and len(addresses) == len(set(addresses))
 
     @property
     def crc_ok(self) -> bool:
@@ -130,13 +170,15 @@ class AppConfigImage:
 
     def build(self) -> bytes:
         """The image with the block rebuilt from the records; length and CRC rewritten."""
-        block = bytearray(self.header) + b"".join(r.encode() for r in self.records) + self.bin_table
+        block = bytearray(self.header) + b"".join(r.encode() for r in self.every_device) \
+            + b"".join(r.encode() for r in self.records) + self.bin_table
+        block[0x17] = len(self.every_device)
         if len(block) > self.capacity:
             raise ValueError(f"app config would be {len(block)} bytes; the image reserves {self.capacity}")
         block[2:4] = len(block).to_bytes(2, "little")
         block[4:8] = app_config_crc(bytes(block)).to_bytes(4, "little")
         out = bytearray(self.image)
-        out[self.offset:self.offset + self.capacity] = bytes(block) + bytes(self.capacity - len(block))
+        out[self.offset:self.offset + self.capacity] = bytes(block) + bytes([self.fill]) * (self.capacity - len(block))
         return bytes(out)
 
 
@@ -175,7 +217,11 @@ def describe(name: str, data: bytes) -> list[str]:
     crc = "ok" if img.crc_ok else f"MISMATCH (computed 0x{img.computed_crc:08X})"
     lines.append(f"  app config 0x{img.offset:X}, {img.length} of 0x{img.capacity:X} bytes, "
                  f"CRC 0x{img.stored_crc:08X} {crc}")
-    lines.append(f"  {len(img.records)} records, bin table {len(img.bin_table)} bytes")
+    lines.append(f"  {len(img.records)} records, {len(img.every_device)} every-device records, "
+                 f"bin table {len(img.bin_table)} bytes")
+    for r in img.every_device:
+        lines.append(f"    0x{r.address:02X} [{len(r.data):2}] {r.data.hex(' ')}  every device"
+                     + (f", flags {r.flags}" if r.flags else ""))
     for r in img.records:
         extra = "" if (r.ports, r.offset, r.flags) == (DEFAULT_PORTS, 0, 0) else \
             f"  ports 0x{r.ports:02X} offset {r.offset} flags {r.flags}"

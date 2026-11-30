@@ -26,7 +26,8 @@ from ruamel.yaml.error import YAMLError
 
 from . import registers as regs
 from .project import ProjectError, build_project, parse_project
-from .image import DEFAULT_PORTS, FIRMWARE_VERSION, AppConfigImage, Record, full_flash, regions, word
+from .image import (CODE_PATCH_POINTER, CODE_PATCH_SIZE, DEFAULT_PORTS, FIRMWARE_VERSION, AppConfigImage, Record,
+                    full_flash, regions, word)
 
 SCHEMA_PATH = Path(__file__).resolve().parents[2] / "schema" / "appconfig.schema.json"
 LIBRARY_ROOT = Path(__file__).resolve().parents[4]
@@ -197,6 +198,38 @@ def read_base(cfg: Config) -> tuple[Path, bytes]:
     return path, raw
 
 
+def code_patch(image: bytes) -> bytes:
+    """The code patch of a low-region image, from the pointer and size in its header."""
+    at, size = word(image, CODE_PATCH_POINTER), word(image, CODE_PATCH_SIZE)
+    if at + size > len(image):
+        raise ConfigError(f"code patch at 0x{at:X}, 0x{size:X} bytes, runs past the {len(image)}-byte image")
+    return image[at:at + size]
+
+
+def check_ti_firmware(cfg: Config, base_raw: bytes) -> None:
+    """With base.ti_firmware, the base's firmware version and code patch must equal TI's release file."""
+    base, owner = cfg.inherited("base")
+    ti = base.get("ti_firmware")
+    if ti is None:
+        return
+    path = owner.resolve(ti["path"])
+    try:
+        raw = path.read_bytes()
+    except OSError as e:
+        raise ConfigError(f"{owner.path}: base.ti_firmware.path {ti['path']}: cannot read {path}: "
+                          f"{e.strerror}") from e
+    actual = sha256_file(raw)
+    if actual != ti["sha256"]:
+        raise ConfigError(f"{owner.path}: base.ti_firmware.sha256 is {ti['sha256']} in the file and {actual} "
+                          f"for {path}")
+    if word(raw, FIRMWARE_VERSION) != word(base_raw, FIRMWARE_VERSION):
+        raise ConfigError(f"{owner.path}: the base's firmware is {word(base_raw, FIRMWARE_VERSION):08X}h and "
+                          f"{path.name}'s is {word(raw, FIRMWARE_VERSION):08X}h")
+    if code_patch(raw) != code_patch(base_raw):
+        raise ConfigError(f"{owner.path}: the base's code patch differs from {path.name}'s; the base is not "
+                          "built on that firmware release")
+
+
 def read_project(cfg: Config) -> dict | None:
     """TI's project file named by base.project, checked against its SHA-256, or None."""
     base, owner = cfg.inherited("base")
@@ -344,6 +377,11 @@ def build(cfg: Config, data: regs.RegisterData | None = None) -> Built:
         original = AppConfigImage(raw)
     except ValueError as e:
         raise ConfigError(f"{cfg.path}: base {cfg.inherited('base')[0]['path']}: {e}") from e
+    if not base.simple:
+        raise ConfigError(f"{cfg.path}: base {cfg.inherited('base')[0]['path']} has every-device records or a "
+                          "register listed for more than one port mask, the layout of TI's firmware template; "
+                          "use a tool export as base, and the template as base.ti_firmware")
+    check_ti_firmware(cfg, raw)
     base.records = build_records(cfg, data, base)
     try:
         low = base.build()

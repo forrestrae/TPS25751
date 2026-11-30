@@ -191,6 +191,28 @@ TI's tool takes the records as written. The project file built for
 again. The exported low region, full flash, and project file equal the build byte for
 byte, and the exported VIF has the same content as the base export's.
 
+## TI's firmware release
+
+TI's tool builds every export from a firmware file in its `src/assets/fw-assets/` folder;
+for the TPS25751 that is `TPS2X7XX_F809.11.66.bin`. Name it in `base.ti_firmware`, with its
+SHA-256, and the build checks that the base's firmware version and code patch equal the
+file's, so the configuration is known to run that release:
+
+```yaml
+base:
+  path: base/F8091166_lowRegion.bin
+  sha256: 18cc3352eb720c21a3f5a2c4e34c718436821df8b1d2f0f287f11af5766da98a
+  ti_firmware:
+    path: ../ti-base/TPS2X7XX_F809.11.66.bin
+    sha256: dbf4a936f3e6835c165bf1f2a24bda589fc7b842296a0a68791844df546f469c
+```
+
+The file is not a base. Its app config block is TI's template, which the tool replaces
+on every export: every-device records, most registers twice for port masks 0Fh and F0h,
+records shorter than their register, and no bin table. `show` and `diff` read it, and
+`diff` of the file against a config lists what the configuration changes from TI's
+template. `build` and `decompile` refuse it.
+
 Errors name the file, the register, and the field. Warnings, such as register data that
 differs from the one a config was written against, go to standard error and do not change
 the exit code.
@@ -204,6 +226,7 @@ with the built outputs next to them:
 <board>/
   base/F8091166_lowRegion.bin    TI export, never edited
   base/<name>_raw.json           TI project file of the same export, never edited
+../ti-base/TPS2X7XX_F809.11.66.bin  TI firmware release, for base.ti_firmware
   4S_VAPCELL_F60.yaml            one config per configuration
   4S_VAPCELL_F60_SLEEP1000.yaml
   build/                         written by build, compared by check

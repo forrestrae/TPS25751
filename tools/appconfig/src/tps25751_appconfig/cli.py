@@ -268,6 +268,10 @@ def cmd_decompile(args) -> int:
         low = regions(raw)[0][1]
     except ValueError as e:
         raise ConfigError(f"{args.input}: {e}") from e
+    if not AppConfigImage(low).simple:
+        raise ConfigError(f"{args.input}: has every-device records or a register listed for more than one port "
+                          "mask, the layout of TI's firmware template; a config cannot hold it. Read it with "
+                          "show or diff")
     out_dir = args.output.parent
     base_sha = sha256_file(low)
     if args.extends is not None:
@@ -468,31 +472,42 @@ def cmd_diff(args) -> int:
         lines.append(f"firmware: {word(a.image, FIRMWARE_VERSION):X}h -> {word(b.image, FIRMWARE_VERSION):X}h")
     if a.bin_table != b.bin_table:
         lines.append("bin table differs")
-    addresses = sorted({r.address for r in a.records} | {r.address for r in b.records})
-    for address in addresses:
+    ea = {r.address: r for r in a.every_device}
+    eb = {r.address: r for r in b.every_device}
+    for address in sorted(ea.keys() | eb.keys()):
         key = regs.register_key(address)
-        ra, rb = a.find(address), b.find(address)
+        ra, rb = ea.get(address), eb.get(address)
+        if ra is None or rb is None:
+            lines.append(f"{key} (every device): only in {args.b if ra is None else args.a}")
+        elif ra.data != rb.data or ra.flags != rb.flags:
+            lines.append(f"{key} (every device): {ra.data.hex(' ').upper()} -> {rb.data.hex(' ').upper()}")
+    by_a = {(r.ports, r.address): r for r in a.records}
+    by_b = {(r.ports, r.address): r for r in b.records}
+    for ports, address in sorted(by_a.keys() | by_b.keys(), key=lambda k: (k[1], k[0])):
+        key = regs.register_key(address)
+        ra, rb = by_a.get((ports, address)), by_b.get((ports, address))
         register = data.registers.get(key)
         label = f"{key} {register.name}" if register else key
+        if ports != DEFAULT_PORTS:
+            label += f" (ports {ports:X}h)"
         if ra is None or rb is None:
             lines.append(f"{label}: only in {args.b if ra is None else args.a}")
             continue
-        for what in ("ports", "offset", "flags"):
+        for what in ("offset", "flags"):
             if getattr(ra, what) != getattr(rb, what):
                 lines.append(f"{label}: {what} {getattr(ra, what)} -> {getattr(rb, what)}")
         if ra.data == rb.data:
             continue
         va = vb = None
         if register is not None:
-            try:
-                va, vb = register.decode(ra.data), register.decode(rb.data)
-            except regs.RegisterError:
-                va = vb = None
-        if va is None:
+            va, vb = register.decode_part(ra.data, ra.offset), register.decode_part(rb.data, rb.offset)
+        if not va or not vb:
             lines.append(f"{label}: {ra.data.hex(' ').upper()} -> {rb.data.hex(' ').upper()}")
             continue
+        if len(ra.data) != len(rb.data):
+            lines.append(f"{label}: {len(ra.data)} -> {len(rb.data)} bytes; the fields both hold:")
         for f in register.fields:
-            if va[f.key] != vb[f.key]:
+            if f.key in va and f.key in vb and va[f.key] != vb[f.key]:
                 lines.append(f"{label}, {f.key} ({f.name}){' [locked]' if f.hidden else ''}: "
                              f"{describe_value(f, va[f.key])} -> {describe_value(f, vb[f.key])}")
     print("\n".join(lines) if lines else "no differences")
@@ -508,21 +523,20 @@ def cmd_show(args) -> int:
         cfg = load_config(args.file)
         base, owner = cfg.inherited("base")
         cfg_base = AppConfigImage(owner.resolve(base["path"]).read_bytes())
-    print(f"{args.file}: firmware {word(image.image, FIRMWARE_VERSION):X}h, {len(image.records)} records")
-    for record in image.records:
+    extra_count = f", {len(image.every_device)} every-device records" if image.every_device else ""
+    print(f"{args.file}: firmware {word(image.image, FIRMWARE_VERSION):X}h, {len(image.records)} records"
+          f"{extra_count}")
+    items = [(Record(DEFAULT_PORTS, r.address, 0, r.flags, r.data), " every device") for r in image.every_device]
+    items += [(r, "") for r in image.records]
+    for record, kind in items:
         key = regs.register_key(record.address)
         register = data.registers.get(key)
         head = f"{key} {register.name if register else '(not in the register data)'} [{len(record.data)} bytes]"
-        extra = "" if (record.ports, record.offset, record.flags) == (DEFAULT_PORTS, 0, 0) else \
+        extra = "" if (record.ports, record.offset, record.flags) == (DEFAULT_PORTS, 0, 0) or kind else \
             f" ports {record.ports:X}h offset {record.offset} flags {record.flags}"
-        print(head + extra)
-        values = None
-        if register is not None:
-            try:
-                values = register.decode(record.data)
-            except regs.RegisterError:
-                values = None
-        if values is None:
+        print(head + kind + extra)
+        values = register.decode_part(record.data, record.offset) if register is not None else None
+        if not values:
             print(f"  hex: {record.data.hex(' ').upper()}")
             continue
         base_rec = cfg_base.find(record.address) if cfg_base else None
@@ -533,13 +547,15 @@ def cmd_show(args) -> int:
             except regs.RegisterError:
                 pass
         for f in register.fields:
+            if f.key not in values:
+                continue
             count = values[f.key]
             marks = []
             if f.hidden:
                 marks.append("locked")
             if (key, f.key) in defaults and defaults[(key, f.key)] != count:
                 marks.append(f"differs from tool_default {regs.format_value(f, defaults[(key, f.key)])}")
-            if base_values is not None and base_values[f.key] != count:
+            if base_values is not None and f.key in base_values and base_values[f.key] != count:
                 marks.append(f"changed from base {regs.format_value(f, base_values[f.key])}")
             tail = f"  [{'; '.join(marks)}]" if marks else ""
             print(f"  {f.key} = {describe_value(f, count)}{tail}")

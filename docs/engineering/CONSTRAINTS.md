@@ -305,6 +305,20 @@ What matters outside that header:
   `x` the controller reached APP in 1.9 s with BOOT_FLAGS `18 00 F0 A2 C1` (EEPROM
   loaded, Region 0 attempted, no Invalid or CRC flag), and 0x70 read 0x05. One edit of
   one register is the whole sample.
+- TI's tool keeps the firmware it exports from in `src/assets/fw-assets/`:
+  `TPS2X7XX_F809.11.66.bin` for the TPS25751 (tool 2.0.2, chipXmlMap.json `baseBinFile`).
+  It is a 14336-byte low region with the same image header and code patch as the board's
+  export (code patch CRC 0x03CD5C76), so the export changes only the app config block.
+  The file's block is a template in a layout the exports never use. It was read from
+  the bytes, which it accounts for to the block's last byte; TI's parser was not seen:
+  - Byte 0x17 counts six every-device records, which come first and have a two-byte
+    header, `{register, (flags << 6) | (length - 1)}`, with no ports or offset byte:
+    0x42, 0x27, 0x70, 0x5C, 0x62, and 0x2B.
+  - Fourteen registers appear twice, for port masks 0x0F and 0xF0.
+  - Records are shorter than their register: 0x32 holds its first 15 of 63 bytes.
+  - There is no bin table, and the bytes after the block are 0xFF, not 0x00.
+  `TPS25751AppConfigImage` returns `UnsupportedLayout` for it. `tools/appconfig` reads
+  it for `show` and `diff` and checks a base's code patch against it.
 - A CRC error in the Low region ends the load without trying High (Flash tasks below).
   Write an edited image with the updater, whose `FLvy` and compare run before the
   pointer switch, so a rejected image leaves the old region booting.

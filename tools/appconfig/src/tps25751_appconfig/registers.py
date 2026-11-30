@@ -133,6 +133,16 @@ class Register:
         word = int.from_bytes(data, "little")
         return {f.key: (word >> f.lo) & f.mask for f in self.fields}
 
+    def decode_part(self, data: bytes, offset: int = 0) -> dict[str, int]:
+        """The top-level fields wholly inside a record that holds `data` from byte `offset`.
+
+        TI's firmware template writes records shorter than the register, such as the first
+        15 of 63 bytes of 32h; the fields past the end are not in the record.
+        """
+        lo, hi = 8 * offset, 8 * (offset + len(data))
+        word = int.from_bytes(data, "little") << lo
+        return {f.key: (word >> f.lo) & f.mask for f in self.fields if lo <= f.lo and f.hi < hi}
+
     def encode(self, values: dict[str, int]) -> bytes:
         """A record from one value per top-level field; every field must be present."""
         self.check_complete(values)

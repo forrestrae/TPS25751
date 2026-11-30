@@ -69,6 +69,22 @@
           "$ref": "#/$defs/sha256",
           "description": "SHA-256 of the file at path."
         },
+        "ti_firmware": {
+          "type": "object",
+          "description": "TI's firmware release file, such as TPS2X7XX_F809.11.66.bin from the tool's fw-assets. The build checks that the base's firmware version and code patch equal the file's, so the configuration is known to run that release.",
+          "required": ["path", "sha256"],
+          "properties": {
+            "path": {
+              "$ref": "#/$defs/path",
+              "description": "The release file, relative to this file."
+            },
+            "sha256": {
+              "$ref": "#/$defs/sha256",
+              "description": "SHA-256 of the file at path."
+            }
+          },
+          "additionalProperties": false
+        },
         "project": {
           "type": "object",
           "description": "TI's project file for the base (the tool's _raw.json export): its questionnaire answers and the records the tool reads back. The build writes it again as outputs.ti_project with this configuration's records.",

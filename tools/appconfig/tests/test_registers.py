@@ -12,11 +12,9 @@ from tps25751_appconfig import image, registers
 from tps25751_appconfig.registers import RegisterError
 
 HERE = Path(__file__).resolve().parent
-EXAMPLE = HERE.parent / "examples" / "4S_VAPCELL_F60.yaml"
+EXAMPLE = HERE.parent / "examples" / "example.yaml"
 SERVER = registers.DEFAULT_DATA_PATH.parents[2]
 FIXTURE = SERVER / "tests" / "fixtures" / "tps25751_appconfig_records.json"
-BASE_IMAGE = Path("/Users/frae/Development/hardware/microphone-sensor/teensy_mic_sensor/PCB/eeprom/"
-                  "4S_VAPCELL_F60/4S_VAPCELL_F60_TPS25751_F8091166_lowRegion.bin")
 
 needs_data = pytest.mark.skipif(not registers.DEFAULT_DATA_PATH.exists(),
                                 reason="sibling device-register-mcp-server checkout not found")
@@ -128,29 +126,6 @@ def test_register_key_form():
 def test_decode_rejects_wrong_length(data):
     with pytest.raises(RegisterError, match="expected 1"):
         data.register("70h").decode(b"\x03\x00")
-
-
-# ---- the example against the base image ---------------------------------------------------
-
-@pytest.mark.skipif(not BASE_IMAGE.exists(), reason=f"base image {BASE_IMAGE.name} not present")
-def test_example_fields_records_encode_to_the_base_image(data):
-    cfg = load_example()
-    img = image.AppConfigImage(BASE_IMAGE.read_bytes())
-    checked = []
-    for key, rec in cfg["registers"].items():
-        if "fields" not in rec:
-            continue
-        reg = data.register(key)
-        assert rec["name"] == reg.name
-        blob, settings = reg.build_record(rec["fields"])
-        base = img.find(int(key[:-1], 16))
-        assert base is not None and blob == base.data, key
-        # locked fields equal the base, so the lock passes for the whole file
-        base_values = reg.decode(base.data)
-        for k, s in settings.items():
-            reg.check_lock(k, s, base_values[k])
-        checked.append(key)
-    assert checked == ["27h", "32h", "70h", "95h"]
 
 
 def test_example_quantities_use_the_canonical_formatter(data):

@@ -16,8 +16,9 @@ and a build against different data prints a warning.
 
 ## The config file
 
-A config is YAML, checked against `schema/appconfig.schema.json`. The example for the
-4S_VAPCELL_F60 board is `examples/4S_VAPCELL_F60.yaml`. Its top level holds the schema
+A config is YAML, checked against `schema/appconfig.schema.json`. `examples/example.yaml`
+shows the format on the library's native test image. It is not a board configuration, so
+do not build an EEPROM image for hardware from it. Its top level holds the schema
 version, the title, the device, the register data it was written against, the firmware
 version, the base image, the outputs, and the registers. Paths in the file are relative
 to the file.
@@ -113,12 +114,20 @@ with the built outputs next to them:
 A change to a configuration is then a reviewed diff of its YAML file, with the reason
 beside the change.
 
+To run the commands and the tests against your own workspace, link it as `workspace` in
+this directory. Git ignores the link:
+
+```bash
+ln -s <board> workspace
+```
+
 ## Tests
 
 ```bash
 uv run --locked pytest
 ```
 
-The tests use the example config and the files in `schema/bad/`, one invalid case per
-file. They skip the tests that need the register data checkout or the board's base image
-when either is missing.
+The tests use the example config, the library's native test image, and the files in
+`schema/bad/`, one invalid case per file. When `workspace` links to a board workspace,
+each config there must build its outputs byte for byte. The tests that need the register
+data checkout or a workspace are skipped when it is missing.

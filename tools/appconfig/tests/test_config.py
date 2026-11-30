@@ -11,14 +11,14 @@ from ruamel.yaml import YAML
 
 from tps25751_appconfig import cli
 from tps25751_appconfig import registers as regs
-from tps25751_appconfig.config import ConfigError, build, load_config, load_data, load_yaml
+from tps25751_appconfig.config import ConfigError, build, load_config, load_data, load_yaml, output_paths
 from tps25751_appconfig.image import AppConfigImage
 
 ROOT = Path(__file__).resolve().parents[3]
 FIXTURE = ROOT / "test/test_native/test_TPS25751AppConfigImage/AppConfigFixture.h"
-EXAMPLE = ROOT / "tools/appconfig/examples/4S_VAPCELL_F60.yaml"
-BOARD_BASE = Path("/Users/frae/Development/hardware/microphone-sensor/teensy_mic_sensor/PCB/eeprom/"
-                  "4S_VAPCELL_F60/4S_VAPCELL_F60_TPS25751_F8091166_lowRegion.bin")
+EXAMPLE = ROOT / "tools/appconfig/examples/example.yaml"
+# A local board workspace, linked here by the developer and ignored by git (README).
+WORKSPACE = ROOT / "tools/appconfig/workspace"
 
 pytestmark = pytest.mark.skipif(not regs.DEFAULT_DATA_PATH.exists(), reason="register data checkout missing")
 
@@ -200,19 +200,32 @@ def test_header_fields_keep_defaults_unless_given(work):
     assert (rec.ports, rec.offset, rec.flags) == (3, 2, 1)
 
 
-@pytest.mark.skipif(not BOARD_BASE.exists(), reason="board folder missing")
-def test_example_builds_and_its_field_records_match_the_base(tmp_path, data):
+def test_example_builds_on_the_fixture(tmp_path, data):
     (tmp_path / "base").mkdir()
-    shutil.copy(BOARD_BASE, tmp_path / "base/F8091166_lowRegion.bin")
+    (tmp_path / "base/fixture_lowRegion.bin").write_bytes(fixture_image())
     shutil.copy(EXAMPLE, tmp_path / "example.yaml")
-    cfg = load_config(tmp_path / "example.yaml")
-    built = build(cfg, data)
+    built = build(load_config(tmp_path / "example.yaml"), data)
     assert built.warnings == []
-    base = AppConfigImage(BOARD_BASE.read_bytes())
+    base = AppConfigImage(fixture_image())
     out = AppConfigImage(built.low_region)
-    by_field = [k for k, v in cfg.doc["registers"].items() if "fields" in v]
-    assert by_field == ["27h", "32h", "70h", "95h"]
-    for key in by_field:
+    assert [regs.register_key(r.address) for r in out.records] == ["2Bh", "32h", "64h", "70h"]
+    for key in ("2Bh", "64h", "70h"):
         address = int(key[:-1], 16)
-        assert out.find(address).data == base.find(address).data
-    assert built.low_region == BOARD_BASE.read_bytes()
+        assert out.find(address).data == base.find(address).data, key
+    pdos = data.register("32h").decode(out.find(0x32).data)
+    assert pdos["txsourcecaps_numvalidpdos_0_3"] == 1
+    assert pdos["txsourcecaps_txsourcepdo1_24_32"] & 0xFFFFF == 0x12C | (100 << 10)  # 3.00 A, 5.00 V
+
+
+def workspace_configs() -> list[Path]:
+    return sorted(WORKSPACE.glob("*.yaml")) if WORKSPACE.is_dir() else []
+
+
+@pytest.mark.skipif(not workspace_configs(), reason="no board workspace at tools/appconfig/workspace")
+@pytest.mark.parametrize("config", workspace_configs(), ids=lambda p: p.name)
+def test_workspace_config_builds_its_outputs(config, data):
+    cfg = load_config(config)
+    built = build(cfg, data)
+    paths = output_paths(cfg)
+    assert built.low_region == paths["low_region"].read_bytes()
+    assert built.full_flash == paths["full_flash"].read_bytes()

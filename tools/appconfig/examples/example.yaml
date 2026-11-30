@@ -1,0 +1,140 @@
+# yaml-language-server: $schema=../schema/appconfig.schema.json
+# An example TPS25751 app config. It shows the file format and is not a board
+# configuration: do not build an EEPROM image for hardware from it.
+#
+# Field keys are the register data's `key`; a value is <hex>h, a quantity such as
+# 3.00 A for a field whose scale has a unit, or {value, note, unlock}. Comments give
+# the display name and the meaning. A record is given by `fields` or as `hex`.
+#
+# The base is the library's native test image, written to base/fixture_lowRegion.bin
+# by the tests from test/test_native/test_TPS25751AppConfigImage/AppConfigFixture.h.
+# A record of the base that the file does not list is dropped from the build.
+schema_version: 1
+title: example
+description: "Format example: a 5 V 3 A source, a sleep setting, locked I2C controller fields, and a hex record."
+device: TPS25751
+register_data:
+  sources: [SLVUCR8B, TOOL_XML_0.8]
+  sha256: 326d3c3a2c135b5260fe8ef2ab5007d01370a34eb58f9b5f914caeabeb45dae6
+firmware: F8091166h
+base:
+  path: base/fixture_lowRegion.bin
+  sha256: 42cd8a2c0146672d395afc4f74573b1a4323269e88bb8bb8977abce43ffd6991
+  note: "The native test image: image header and app config block, no firmware patch."
+outputs:
+  low_region: build/example_lowRegion.bin
+  full_flash: build/example_fullFlash.bin
+  header: build/example_patch_bundle.h
+registers:
+  2Bh:
+    name: Misc Control
+    note: "Given as raw record bytes, as a read returns them after the length byte."
+    hex: 08 00 00 00 04 00 00 00
+  32h:
+    name: Transmit Source Capabilities
+    note: "A source that offers 5 V at 3 A and nothing else."
+    fields:
+      txsourcecaps_reserved_485_19: 0h                          # RESERVED
+      txsourcecaps_reserved_248_224: 0h                         # RESERVED
+      txsourcecaps_txsourcepdo7_216_32:                         # TX Source PDO 7, by subfields
+        subfields:
+          txsourcecaps_txsourcepdo7_246_2: 0h                   # Supply Type: Fixed
+          txsourcecaps_maximumcurrent_216_10: 0.00 A            # Maximum Current: 0h
+          txsourcecaps_voltage_226_10: 0.00 V                   # Voltage: 0h
+          txsourcecaps_peakcurrent_236_2: 0h                    # Peak Current: 100%
+      txsourcecaps_txsourcepdo6_184_32:                         # TX Source PDO 6, by subfields
+        subfields:
+          txsourcecaps_txsourcepdo6_214_2: 0h                   # Supply Type: Fixed
+          txsourcecaps_maximumcurrent_184_10: 0.00 A            # Maximum Current: 0h
+          txsourcecaps_voltage_194_10: 0.00 V                   # Voltage: 0h
+          txsourcecaps_peakcurrent_204_2: 0h                    # Peak Current: 100%
+      txsourcecaps_txsourcepdo5_152_32: 0h                      # TX Source PDO 5: unused
+      txsourcecaps_txsourcepdo4_120_32:                         # TX Source PDO 4, by subfields
+        subfields:
+          txsourcecaps_txsourcepdo4_150_2: 0h                   # Supply Type: Fixed
+          txsourcecaps_maximumcurrent_120_10: 0.00 A            # Maximum Current: 0h
+          txsourcecaps_voltage_130_10: 0.00 V                  # Voltage: 0h
+          txsourcecaps_peakcurrent_140_2: 0h                    # Peak Current: 100%
+      txsourcecaps_txsourcepdo3_88_32:                          # TX Source PDO 3, by subfields
+        subfields:
+          txsourcecaps_txsourcepdo3_118_2: 0h                   # Supply Type: Fixed
+          txsourcecaps_maximumcurrent_88_10: 0.00 A             # Maximum Current: 0h
+          txsourcecaps_voltage_98_10: 0.00 V                   # Voltage: 0h
+          txsourcecaps_peakcurrent_108_2: 0h                    # Peak Current: 100%
+      txsourcecaps_txsourcepdo2_56_32:                          # TX Source PDO 2, by subfields
+        subfields:
+          txsourcecaps_txsourcepdo2_86_2: 0h                    # Supply Type: Fixed
+          txsourcecaps_maximumcurrent_56_10: 0.00 A             # Maximum Current: 0h
+          txsourcecaps_voltage_66_10: 0.00 V                    # Voltage: 0h
+          txsourcecaps_peakcurrent_76_2: 0h                     # Peak Current: 100%
+      txsourcecaps_txsourcepdo1_24_32:                          # TX Source PDO 1, by subfields
+        subfields:
+          txsourcecaps_txsourcepdo1_24_10: 3.00 A               # Maximum Current: 12Ch
+          txsourcecaps_txsourcepdo1_34_10: 5.00 V               # Voltage: 64h
+          txsourcecaps_txsourcepdo1_44_2: 0h                    # Peak Current: 100%
+          txsourcecaps_txsourcepdo1_48_1: 0h                    # Unchunked Extended Message Support
+          txsourcecaps_txsourcepdo1_49_1: 0h                    # Dual Data Role
+          txsourcecaps_txsourcepdo1_50_1: 0h                    # USB Communication Capable
+          txsourcecaps_txsourcepdo1_51_1: 0h                    # Unconstrained Power
+          txsourcecaps_txsourcepdo1_52_1: 0h                    # USB Suspend Supported
+          txsourcecaps_txsourcepdo1_53_1: 1h                    # Dual-Role Power
+          txsourcecaps_txsourcepdo1_54_2: 0h                    # Supply Type
+      txsourcecaps_reserved_22_2: 0h                            # RESERVED
+      txsourcecaps_powerpathforpdo1_8_2: 2h                     # Power Path for PDO 1: PP_EXT is used for this PDO
+      txsourcecaps_reserved_3_5: 0h                             # RESERVED
+      txsourcecaps_numvalidpdos_0_3: {value: 1h, note: "Only PDO 1, vSafe5V, is advertised."}  # Number Valid PDOs
+
+      # Locked: tool_hidden fields. A value that differs from the base image
+      # needs {value, unlock} with the reason for the change.
+      txsourcecaps_pdovirtualswitchenablepdo13_484_1: 0h  # Virtual Switch Enable for PDO13
+      txsourcecaps_pdovirtualswitchenablepdo12_483_1: 0h  # Virtual Switch Enable for PDO12
+      txsourcecaps_pdovirtualswitchenablepdo11_482_1: 0h  # Virtual Switch Enable for PDO11
+      txsourcecaps_pdovirtualswitchenablepdo10_481_1: 0h  # Virtual Switch Enable for PDO10
+      txsourcecaps_pdovirtualswitchenablepdo9_480_1: 0h   # Virtual Switch Enable for PDO9
+      txsourcecaps_pdovirtualswitchenablepdo8_479_1: 0h   # Virtual Switch Enable for PDO8
+      txsourcecaps_pdovirtualswitchenablepdo7_478_1: 0h   # Virtual Switch Enable for PDO7
+      txsourcecaps_pdovirtualswitchenablepdo6_477_1: 0h   # Virtual Switch Enable for PDO6
+      txsourcecaps_pdovirtualswitchenablepdo5_476_1: 0h   # Virtual Switch Enable for PDO5
+      txsourcecaps_pdovirtualswitchenablepdo4_475_1: 0h   # Virtual Switch Enable for PDO4
+      txsourcecaps_pdovirtualswitchenablepdo3_474_1: 0h   # Virtual Switch Enable for PDO3
+      txsourcecaps_pdovirtualswitchenablepdo2_473_1: 0h   # Virtual Switch Enable for PDO2
+      txsourcecaps_pdovirtualswitchenablepdo1_472_1: 0h   # Virtual Switch Enable for PDO1
+      txsourcecaps_powerpathforpdo7_20_2: 2h              # Power Path for PDO 7: PP3 Source this PDO
+      txsourcecaps_powerpathforpdo6_18_2: 2h              # Power Path for PDO 6: PP3 Source this PDO
+      txsourcecaps_powerpathforpdo5_16_2: 2h              # Power Path for PDO 5: PP3 Source this PDO
+      txsourcecaps_powerpathforpdo4_14_2: 2h              # Power Path for PDO 4: PP3 Source this PDO
+      txsourcecaps_powerpathforpdo3_12_2: 2h              # Power Path for PDO 3: PP3 Source this PDO
+      txsourcecaps_powerpathforpdo2_10_2: 2h              # Power Path for PDO 2: PP3 Source this PDO
+  64h:
+    name: I2C Controller Config
+    fields:
+      # Locked: tool_hidden fields. A value that differs from the base image
+      # needs {value, unlock} with the reason for the change.
+      i2ccontrollerconfig_reserved_95_1: 0h            # RESERVED
+      i2ccontrollerconfig_extdcdctargetaddr_88_7: 6Bh  # External DCDC Target Address
+      i2ccontrollerconfig_reserved_79_9: 0h            # RESERVED
+      i2ccontrollerconfig_targetaddrtbt2_72_7: 0h      # Target Address TBT 2
+      i2ccontrollerconfig_reserved_71_1: 0h            # RESERVED
+      i2ccontrollerconfig_targetaddrtbt1_64_7: 0h      # Target Address TBT 1
+      i2ccontrollerconfig_reserved_63_1: 0h            # RESERVED
+      i2ccontrollerconfig_targetaddr8_56_7: 0h         # Target Address 8
+      i2ccontrollerconfig_reserved_55_1: 0h            # RESERVED
+      i2ccontrollerconfig_targetaddr7_48_7: 0h         # Target Address 7
+      i2ccontrollerconfig_reserved_47_1: 0h            # RESERVED
+      i2ccontrollerconfig_targetaddr6_40_7: 0h         # Target Address 6
+      i2ccontrollerconfig_reserved_39_1: 0h            # RESERVED
+      i2ccontrollerconfig_targetaddr5_32_7: 0h         # Target Address 5
+      i2ccontrollerconfig_reserved_31_1: 0h            # RESERVED
+      i2ccontrollerconfig_targetaddr4_24_7: 0h         # Target Address 4
+      i2ccontrollerconfig_reserved_23_1: 0h            # RESERVED
+      i2ccontrollerconfig_targetaddr3_16_7: 0h         # Target Address 3
+      i2ccontrollerconfig_reserved_15_1: 0h            # RESERVED
+      i2ccontrollerconfig_targetaddr2_8_7: 0h          # Target Address 2
+      i2ccontrollerconfig_reserved_7_1: 0h             # RESERVED
+      i2ccontrollerconfig_targetaddr1_0_7: 0h          # Target Address 1
+  70h:
+    name: Sleep Control
+    fields:
+      sleepconfig_reserved_3_5: 0h          # RESERVED
+      sleepconfig_sleeptime_1_2: {value: 1h, note: "Enter sleep after 100 ms idle."}  # Sleep Time: 100 ms
+      sleepconfig_sleepmodeallowed_0_1: 1h  # Sleep Mode Allowed

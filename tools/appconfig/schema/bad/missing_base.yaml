@@ -1,0 +1,16 @@
+# Rejected: no base image.
+schema_version: 1
+title: bad case
+device: TPS25751
+register_data:
+  sources: [SLVUCR8B, TOOL_XML_0.8]
+  sha256: 326d3c3a2c135b5260fe8ef2ab5007d01370a34eb58f9b5f914caeabeb45dae6
+firmware: F8091166h
+outputs:
+  low_region: build/low.bin
+  full_flash: build/full.bin
+  header: build/patch_bundle.h
+registers:
+  70h:
+    name: Sleep Control
+    hex: "03"

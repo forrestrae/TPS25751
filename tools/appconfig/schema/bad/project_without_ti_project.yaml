@@ -1,0 +1,28 @@
+# Rejected: base.project without outputs.ti_project; give both or neither.
+schema_version: 1
+title: bad case
+device: TPS25751
+register_data:
+  sources: [SLVUCR8B, TOOL_XML_0.8]
+  sha256: 326d3c3a2c135b5260fe8ef2ab5007d01370a34eb58f9b5f914caeabeb45dae6
+firmware: F8091166h
+base:
+  path: base/F8091166_lowRegion.bin
+  sha256: 18cc3352eb720c21a3f5a2c4e34c718436821df8b1d2f0f287f11af5766da98a
+  project:
+    path: base/raw.json
+    sha256: 1d6f0c1e3a5b7d9f1d6f0c1e3a5b7d9f1d6f0c1e3a5b7d9f1d6f0c1e3a5b7d9f
+outputs:
+  low_region: build/low.bin
+  full_flash: build/full.bin
+  header: build/patch_bundle.h
+registers:
+  32h:
+    name: Transmit Source Capabilities
+    fields:
+      txsourcecaps_txsourcepdo2_56_32:
+        subfields:
+          txsourcecaps_txsourcepdo2_86_2: 0h
+          txsourcecaps_maximumcurrent_56_10: 3.00 A
+          txsourcecaps_voltage_66_10: 9.00 V
+          txsourcecaps_peakcurrent_76_2: 0h

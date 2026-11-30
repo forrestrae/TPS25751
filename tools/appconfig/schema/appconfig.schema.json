@@ -1,0 +1,274 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TPS25751 app config",
+  "description": "One board's TPS25751 boot configuration: every record of the EEPROM app config block, built byte for byte by tools/appconfig. This schema checks the shape only. It defines no register and no field: register offsets, register names, field keys, bit ranges, value tables, scale limits, and the tool_hidden lock come from the merged register data of device-register-mcp-server and are checked by the tool.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "title",
+    "device",
+    "register_data",
+    "firmware",
+    "base",
+    "outputs",
+    "registers"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "description": "Version of this file format."
+    },
+    "title": {
+      "$ref": "#/$defs/text",
+      "description": "Short name of the configuration, usually the build name."
+    },
+    "description": {
+      "$ref": "#/$defs/text",
+      "description": "What the configuration is for."
+    },
+    "device": {
+      "const": "TPS25751",
+      "description": "Checked against the device of the register data."
+    },
+    "register_data": {
+      "type": "object",
+      "description": "The merged register data the configuration was written against. A build against data with other sources or another SHA-256 is reported.",
+      "required": ["sources", "sha256"],
+      "properties": {
+        "sources": {
+          "type": "array",
+          "description": "The ids of the data's top-level sources, such as SLVUCR8B and TOOL_XML_0.8.",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]+$"
+          }
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256",
+          "description": "SHA-256 of tps25751_registers_extracted.json."
+        }
+      },
+      "additionalProperties": false
+    },
+    "firmware": {
+      "$ref": "#/$defs/hex",
+      "description": "Firmware version word, checked against offset 0x34 of the base image, such as F8091166h."
+    },
+    "base": {
+      "type": "object",
+      "description": "The TI tool export the build starts from. It supplies the code patch, the app config block header, and the bin table, and it is the reference the tool_hidden lock compares against.",
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/path",
+          "description": "Low-region image, relative to this file."
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256",
+          "description": "SHA-256 of the file at path."
+        },
+        "project": {
+          "type": "object",
+          "description": "TI's project file for the base (the tool's _raw.json export): its questionnaire answers and the records the tool reads back. The build writes it again as outputs.ti_project with this configuration's records.",
+          "required": ["path", "sha256"],
+          "properties": {
+            "path": {
+              "$ref": "#/$defs/path",
+              "description": "The _raw.json file, relative to this file."
+            },
+            "sha256": {
+              "$ref": "#/$defs/sha256",
+              "description": "SHA-256 of the file at path."
+            }
+          },
+          "additionalProperties": false
+        },
+        "note": {
+          "$ref": "#/$defs/text"
+        }
+      },
+      "additionalProperties": false
+    },
+    "outputs": {
+      "type": "object",
+      "description": "Files the build writes, relative to this file.",
+      "required": ["low_region", "full_flash", "header"],
+      "properties": {
+        "low_region": {
+          "$ref": "#/$defs/path",
+          "description": "Low-region image (.bin)."
+        },
+        "full_flash": {
+          "$ref": "#/$defs/path",
+          "description": "Full-flash image (.bin), the layout the tool exports."
+        },
+        "header": {
+          "$ref": "#/$defs/path",
+          "description": "C header for examples/eeprom-update, written by scripts/bin_to_header.py."
+        },
+        "ti_project": {
+          "$ref": "#/$defs/path",
+          "description": "TI project file (_raw.json) for TI's USBCPD Application Customization Tool, from base.project. Given together with base.project."
+        }
+      },
+      "additionalProperties": false
+    },
+    "registers": {
+      "type": "object",
+      "description": "Every record of the image, keyed by the register's offset in the register data's form, such as 70h. A record in the base image and not listed here is dropped from the build.",
+      "minProperties": 1,
+      "propertyNames": {
+        "$ref": "#/$defs/registerKey"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/register"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": { "properties": { "base": { "required": ["project"] } }, "required": ["base"] },
+      "then": { "properties": { "outputs": { "required": ["ti_project"] } } }
+    },
+    {
+      "if": { "properties": { "outputs": { "required": ["ti_project"] } }, "required": ["outputs"] },
+      "then": { "properties": { "base": { "required": ["project"] } } }
+    }
+  ],
+  "$defs": {
+    "text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\s/][^\\s]*$",
+      "description": "A relative path with no spaces."
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "registerKey": {
+      "type": "string",
+      "pattern": "^(0|[1-9A-F][0-9A-F]?)h$",
+      "description": "A register offset as the register data writes it: uppercase hex, no leading zero, h suffix, such as 3h, 27h, or 7Ah."
+    },
+    "fieldKey": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_]*$",
+      "description": "A field key from the register data, such as sleepconfig_sleeptime_1_2."
+    },
+    "hex": {
+      "type": "string",
+      "pattern": "^[0-9A-F]+h$",
+      "description": "A number in the register data's hex form: uppercase digits and an h suffix, such as 2h or 12Ch. The tool writes no leading zeros and accepts them."
+    },
+    "quantity": {
+      "type": "string",
+      "pattern": "^-?[0-9]+(\\.[0-9]+)? [A-Za-z%/]+$",
+      "description": "A number, one space, and a unit, such as \"3.00 A\" or \"40000 uA/code\". The tool accepts it only on a field whose scale has a unit: the unit must equal scale.unit, and the number must be a whole number of steps within min and max. It encodes count = number / scale.step, so it depends on the register data's step. The tool writes it with the step's number of decimal places."
+    },
+    "scalar": {
+      "description": "A field value: a count in hex form, or a quantity for a field whose scale has a unit. A bare decimal count, as a string or a number, is neither.",
+      "oneOf": [
+        { "$ref": "#/$defs/hex" },
+        { "$ref": "#/$defs/quantity" }
+      ]
+    },
+    "unlock": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "Why a tool_hidden field differs from the base image. Without it the build fails and names the field. A field that is not tool_hidden does not need it."
+    },
+    "valueObject": {
+      "type": "object",
+      "description": "A value with a note that survives decompile, build, and GUI saves, and an unlock reason where the lock needs one.",
+      "required": ["value"],
+      "properties": {
+        "value": { "$ref": "#/$defs/scalar" },
+        "note": { "$ref": "#/$defs/text" },
+        "unlock": { "$ref": "#/$defs/unlock" }
+      },
+      "additionalProperties": false
+    },
+    "subfieldValue": {
+      "oneOf": [
+        { "$ref": "#/$defs/scalar" },
+        { "$ref": "#/$defs/valueObject" }
+      ]
+    },
+    "subfieldsObject": {
+      "type": "object",
+      "description": "A field given by its subfields. List the selector subfield and the subfields of the variant it selects, plus those that have no variant. Bits of the field that no listed subfield covers are written as 0. Active subfields that overlap are an error, so a field whose selected layouts overlap is given as one value instead; in the board image this is the APDO in source PDO 5 of 32h, whose PPS and AVS layouts share the selector value 3h.",
+      "required": ["subfields"],
+      "properties": {
+        "subfields": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "$ref": "#/$defs/fieldKey" },
+          "additionalProperties": { "$ref": "#/$defs/subfieldValue" }
+        },
+        "note": { "$ref": "#/$defs/text" }
+      },
+      "additionalProperties": false
+    },
+    "fieldValue": {
+      "oneOf": [
+        { "$ref": "#/$defs/scalar" },
+        { "$ref": "#/$defs/valueObject" },
+        { "$ref": "#/$defs/subfieldsObject" }
+      ]
+    },
+    "recordHex": {
+      "type": "string",
+      "pattern": "^[0-9A-F]{2}( [0-9A-F]{2}){0,63}$",
+      "description": "The record's data bytes in image order, uppercase, separated by single spaces, 1 to 64 bytes. Unlike a field value this is bytes, not a number."
+    },
+    "register": {
+      "type": "object",
+      "description": "One app config record. Give it by field, every field of the register listed, or as raw bytes in hex, not both.",
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/text",
+          "description": "Must equal the register's name in the register data."
+        },
+        "note": { "$ref": "#/$defs/text" },
+        "fields": {
+          "type": "object",
+          "description": "Every top-level field of the register, keyed by the field's key. RESERVED and tool_hidden fields are listed too.",
+          "minProperties": 1,
+          "propertyNames": { "$ref": "#/$defs/fieldKey" },
+          "additionalProperties": { "$ref": "#/$defs/fieldValue" }
+        },
+        "hex": { "$ref": "#/$defs/recordHex" },
+        "ports": {
+          "$ref": "#/$defs/hex",
+          "description": "The record header's ports byte. Default Fh, the value TI's tool writes; give it only when it differs."
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255,
+          "description": "The record header's offset byte. Default 0; give it only when it differs."
+        },
+        "flags": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3,
+          "description": "The two flag bits of the record header's length byte. Default 0; give them only when they differ."
+        }
+      },
+      "oneOf": [
+        { "required": ["fields"], "not": { "required": ["hex"] } },
+        { "required": ["hex"], "not": { "required": ["fields"] } }
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -1062,3 +1062,78 @@ Consequences:
   of a record without changing its shape would not be caught.
 - Firmware can change its own boot configuration, for example in the image it gives the
   EEPROM updater, without the web tool.
+
+### ADR-017: App Config Text File as the Source of Truth
+
+Status: accepted, 2026-11-29.
+
+Context: a board's boot configuration exists only as binaries: the TI web-tool export,
+and variants made from it with `scripts/appconfig_image.py edit`. Nothing records what
+each record holds or why it was changed, and a binary does not diff. The register data
+needed to explain every bit now exists: `device-register-mcp-server` 0.2.0 merges the
+TRM with the tool's register XML, so every field of every app config record has a stable
+`key`, a bit range, and an `exposure`.
+
+Decision:
+
+- One YAML file per board configuration is the source of truth. `tools/appconfig`
+  builds the low-region image, the full-flash image, and the C header from it, byte for
+  byte, on top of a base image: the unedited TI export, which supplies the code patch,
+  the block header, and the bin table. The file lives with the board, under the board's
+  version control. The tool reads and writes it with ruamel.yaml, which keeps comments
+  on a write and rejects duplicate keys, a mistake YAML parsers otherwise resolve
+  silently.
+- The file is complete. It lists every record the image holds, and a record of the base
+  that the file leaves out is dropped. A record given by field lists every field,
+  RESERVED and `tool_hidden` included, so the file alone states every bit that boots. A
+  record the tool cannot decode is given as raw `hex`.
+- Fields are keyed by the register data's `key`, registers by its offset form (`70h`).
+  A value is a count in the data's hex form (`12Ch`), a quantity (`3.00 A`), or an
+  object that adds a `note` and an `unlock` reason. A quantity is allowed only on a
+  field whose `scale` has a unit; its unit must equal `scale.unit`, and it must be a
+  whole number of steps within `min` and `max`, or the tool names the field. The tool
+  writes a quantity for every such field and hex for every other one, with the meaning
+  from the `values` table in a trailing comment. The schema accepts any number and
+  unit, so `1000 ms` passes it and the tool rejects it for Sleep Time, which has a
+  values table and no scale. Notes are data, so they survive a decompile, a build, and
+  a GUI save.
+- A field may be given by its subfields: the selectors and the layout they select. A
+  layout is active when its selector and every `and` condition match. A selector is a
+  sibling subfield, or a tool control the data derives from other fields of the same
+  record (`derived_from`, 47h). When two rules match one record with different values,
+  the field is given as one value: the data does not confirm that the first rule wins.
+  Active subfields that overlap are an error, and so is a layout that leaves set bits
+  uncovered; `decompile` then writes the field as one value.
+- The build can also write TI's project file (`_raw.json`) from the base's, with the
+  configuration's records, so a configuration made here can be finished in TI's tool,
+  for example to export the VIF. A change the file cannot carry, such as one to a
+  register TI's tool derives, stops the build.
+- `appconfig upload` flashes the built header through `example-load-patch-bundle` (into
+  the controller) or `example-eeprom-auto-update` (into the EEPROM). Both sketches read
+  the header that the `TPS25751_PATCH_BUNDLE_HEADER` macro names, so an upload edits no
+  library file.
+- Register and field definitions come only from the merged data,
+  `tps25751_registers_extracted.json`. The file's JSON Schema,
+  `tools/appconfig/schema/appconfig.schema.json`, checks the shape and defines no
+  register or field. The tool checks the rest against the data: names, keys, bit
+  ranges, value tables, scale limits, and the lock. The file records the data's
+  sources and SHA-256, and a build against other data is reported.
+- A `tool_hidden` field keeps the base image's value. Changing one needs `unlock` with
+  a reason, or the build fails and names the field. Decoding is never limited. This is
+  the write-lock contract the register data documents and leaves to this library.
+
+Consequences:
+
+- A change to a board's configuration is a reviewed text diff with its reason beside
+  it, instead of a new binary.
+- The register data becomes a build input. A new tool XML or a TRM correction can
+  change a key or a meaning and break an existing file, which the recorded SHA-256
+  makes visible.
+- A quantity depends on the data's step. A corrected step changes the count an
+  unchanged quantity encodes, and the recorded `register_data.sha256` reports that the
+  data changed.
+- A file is long: the board image has 22 records and about 520 fields, about 280 of
+  them locked. The completeness rule is the price of a file that states every bit.
+- The union layouts the data describes with variants are only as good as the data. An
+  APDO stays one value until the register data adds the APDO Type selector, a change
+  that belongs to `device-register-mcp-server`.

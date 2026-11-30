@@ -3,7 +3,18 @@
 #include <TPS25751.h>
 #include <TPS25751PatchLoader.h>
 
+// The bundle comes from patch_bundle.h, or from the header that
+// TPS25751_PATCH_BUNDLE_HEADER names. tools/appconfig's `upload` passes a header
+// written by scripts/bin_to_header.py that way, so this file stays unchanged.
+#ifdef TPS25751_PATCH_BUNDLE_HEADER
+#include TPS25751_PATCH_BUNDLE_HEADER  // tps25751_eeprom_bundle / tps25751_eeprom_bundle_size
+static const uint8_t* const BUNDLE = tps25751_eeprom_bundle;
+static constexpr size_t BUNDLE_SIZE = tps25751_eeprom_bundle_size;
+#else
 #include "patch_bundle.h"  // tps25751_lowRegion_i2c_array / SIZEOFLRB (placeholder)
+static const uint8_t* const BUNDLE = tps25751_lowRegion_i2c_array;
+static constexpr size_t BUNDLE_SIZE = SIZEOFLRB;
+#endif
 
 // ---------------------------------------------------------------------------
 // Patch bundle loader example — EEPROM-less PTCH → APP bring-up path
@@ -56,11 +67,11 @@ static void printMode()
 static void loadPatch()
 {
     Serial.print(F("[loadPatch] Starting PBM sequence (image: "));
-    Serial.print(SIZEOFLRB);
+    Serial.print(BUNDLE_SIZE);
     Serial.println(F(" bytes)"));
 
     PatchLoadStatus result = loader.loadPatchBundle(
-        tps25751_lowRegion_i2c_array, SIZEOFLRB);
+        BUNDLE, BUNDLE_SIZE);
 
     Serial.print(F("[loadPatch] Result: "));
     Serial.println(TPS25751PatchLoader::toString(result));

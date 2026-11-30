@@ -1,0 +1,31 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "tps25751-appconfig"
+version = "0.1.0"
+description = "Builds the TPS25751 EEPROM app config image from a schema-validated board config file"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+dependencies = [
+    "jsonschema>=4",
+    "ruamel-yaml>=0.18",
+]
+
+[project.scripts]
+appconfig = "tps25751_appconfig.cli:main"
+
+[dependency-groups]
+# `uv run` installs this group by default; the verify gate runs `uv run --locked pytest` here.
+dev = [
+    "pytest>=8",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tps25751_appconfig"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Keep the tests from leaving files the verify gate would report as untracked.
+addopts = "-p no:cacheprovider"

@@ -6,7 +6,13 @@
 // The bundle is shared with the eeprom-update example: platformio.ini puts
 // examples/eeprom-update/src on this environment's include path, so one
 // scripts/bin_to_header.py run feeds both examples.
+// TPS25751_PATCH_BUNDLE_HEADER, when defined, names another header of the same
+// form; tools/appconfig's `upload` passes the one it built that way.
+#ifdef TPS25751_PATCH_BUNDLE_HEADER
+#include TPS25751_PATCH_BUNDLE_HEADER  // tps25751_eeprom_bundle / tps25751_eeprom_bundle_size
+#else
 #include "patch_bundle.h"  // tps25751_eeprom_bundle / tps25751_eeprom_bundle_size
+#endif
 
 // ---------------------------------------------------------------------------
 // Unattended EEPROM update
@@ -32,6 +38,8 @@
 //   slow blink    nothing to do with this build: the placeholder bundle, or an
 //                 edit that does not apply
 //   fast blink    the update or the check after it failed; see the log
+// Define TPS25751_AUTO_UPDATE_NO_LED to leave LED_BUILTIN alone, for a board that
+// uses the pin; the log on Serial is then the only status.
 //
 // THIS SKETCH WRITES THE EEPROM WITHOUT ASKING. Flash it only on a board whose
 // configuration you mean to replace with the embedded bundle. The interactive
@@ -248,9 +256,21 @@ static Outcome run()
 
 static Outcome outcome = Outcome::Failed;
 
+/// Show the outcome on LED_BUILTIN, unless TPS25751_AUTO_UPDATE_NO_LED is defined.
+static void showStatus(bool on)
+{
+#ifndef TPS25751_AUTO_UPDATE_NO_LED
+    digitalWrite(LED_BUILTIN, on ? HIGH : LOW);
+#else
+    (void)on;
+#endif
+}
+
 void setup()
 {
+#ifndef TPS25751_AUTO_UPDATE_NO_LED
     pinMode(LED_BUILTIN, OUTPUT);
+#endif
     Serial.begin(115200);
     while (!Serial && millis() < 3000) {
         delay(10);
@@ -267,15 +287,15 @@ void loop()
     switch (outcome) {
         case Outcome::Current:
         case Outcome::Updated:
-            digitalWrite(LED_BUILTIN, HIGH);
+            showStatus(true);
             delay(100);
             break;
         case Outcome::NothingToDo:
-            digitalWrite(LED_BUILTIN, (millis() / 1000) % 2);
+            showStatus((millis() / 1000) % 2);
             delay(10);
             break;
         case Outcome::Failed:
-            digitalWrite(LED_BUILTIN, (millis() / 100) % 2);
+            showStatus((millis() / 100) % 2);
             delay(10);
             break;
     }

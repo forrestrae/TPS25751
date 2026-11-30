@@ -14,13 +14,14 @@ Checks, in order:
   2. no merge commits on the branch (rebase instead)
   3. version fields in library.json / library.properties unchanged from main
   4. script unit tests, PD capture fixtures, PD capture fixture tests, bench
-     server tests, native unit tests, example build (example-read-registers
+     server tests, appconfig tool tests, native unit tests, example build (example-read-registers
      and example-pd-bench)
 
-Three steps run only once their target exists, and until then print a notice and
+Four steps run only once their target exists, and until then print a notice and
 are skipped: the PD capture fixture check (test/support/pd_capture_fixture.py),
 the generator's own tests (test/support/test_pd_capture_fixture.py), and the
-bench server tests (tools/pd-bench/). The bench tests run `uv run --locked
+bench server tests (tools/pd-bench/), and the appconfig tool tests (tools/appconfig/,
+same rules as the bench tests). The bench tests run `uv run --locked
 pytest`, so they never rewrite tools/pd-bench/uv.lock, and the gate fails if
 they leave untracked files in tools/pd-bench/ (a .venv that .gitignore misses).
 """
@@ -57,6 +58,8 @@ GATES = [
          requires="test/support/test_pd_capture_fixture.py"),
     Gate("bench server tests", ["uv", "run", "--locked", "pytest"],
          cwd="tools/pd-bench", requires="tools/pd-bench", no_untracked="tools/pd-bench"),
+    Gate("appconfig tool tests", ["uv", "run", "--locked", "pytest"],
+         cwd="tools/appconfig", requires="tools/appconfig", no_untracked="tools/appconfig"),
     Gate("native unit tests", ["pio", "test", "-e", "native"]),
     # One pio invocation builds both: the register example every change must
     # keep building, and the bench console with its dual USB serial build.

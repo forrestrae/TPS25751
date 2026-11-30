@@ -67,7 +67,7 @@ class VerifyGateStepTests(unittest.TestCase):
     def test_order_puts_the_new_steps_before_the_pio_steps(self):
         self.assertEqual([g.name for g in vg.GATES], [
             "script unit tests", "PD capture fixtures", "PD capture fixture tests",
-            "bench server tests", "native unit tests", "example build",
+            "bench server tests", "appconfig tool tests", "native unit tests", "example build",
         ])
 
     def test_example_build_covers_the_register_example_and_the_bench_console(self):

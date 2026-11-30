@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 
+import argparse
+
 import pytest
 
 from tps25751_appconfig import cli, registers as regs
@@ -134,3 +136,13 @@ def test_diff_lists_a_changed_field_only(work, capsys):  # noqa: F811
 def regs_field_hidden(key, field_key) -> bool:
     data = cli.load_data(None)
     return data.register(key).field(field_key).hidden
+
+
+def test_every_argument_has_help():
+    parser = cli.parser()
+    commands = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction))
+    for name, sub in [("appconfig", parser), *commands.choices.items()]:
+        for action in sub._actions:
+            if action.dest == "help" or isinstance(action, argparse._SubParsersAction):
+                continue
+            assert action.help, f"{name}: {action.option_strings or action.dest} has no help"

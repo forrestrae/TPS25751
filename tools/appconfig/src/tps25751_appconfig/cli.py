@@ -577,8 +577,10 @@ def parser() -> argparse.ArgumentParser:
                    help="register data JSON (default: the sibling device-register-mcp-server checkout)")
     sub = p.add_subparsers(dest="command", required=True)
     d = sub.add_parser("decompile", help="write a config from a low-region or full-flash image")
-    d.add_argument("input", type=Path)
-    d.add_argument("-o", "--output", type=Path, required=True)
+    d.add_argument("input", type=Path, help="low-region or full-flash image (.bin) to decompile")
+    d.add_argument("-o", "--output", type=Path, required=True,
+                   help="config file to write (.yaml); paths in it are relative to its folder, and its name "
+                        "gives the title and the output file names")
     d.add_argument("--base", help="base path to write in the file, relative to the output "
                                   "(default: the input, for a low-region image)")
     d.add_argument("--project", help="TI project file (_raw.json) of the base, relative to the output; "
@@ -590,10 +592,10 @@ def parser() -> argparse.ArgumentParser:
     for name, run, help_ in (("build", cmd_build, "write the low region, full flash, header, and TI project file"),
                              ("check", cmd_check, "exit 1 if an output file is stale")):
         c = sub.add_parser(name, help=help_)
-        c.add_argument("config", type=Path)
+        c.add_argument("config", type=Path, help="config file (.yaml)")
         c.set_defaults(run=run)
     u = sub.add_parser("upload", help="flash the built image through an example sketch with PlatformIO")
-    u.add_argument("config", type=Path)
+    u.add_argument("config", type=Path, help="config file (.yaml) whose built header to flash")
     u.add_argument("--target", required=True, choices=sorted(upload.ENVIRONMENTS),
                    help="tps25751: load it into the controller (example-load-patch-bundle); "
                         "eeprom: write the configuration EEPROM at power-up (example-eeprom-auto-update)")
@@ -604,14 +606,14 @@ def parser() -> argparse.ArgumentParser:
     u.add_argument("--compile-only", action="store_true", help="compile the sketch with the image; do not upload")
     u.set_defaults(run=cmd_upload)
     r = sub.add_parser("resolve", help="print a config with its chain applied, each field marked with its file")
-    r.add_argument("config", type=Path)
+    r.add_argument("config", type=Path, help="config file (.yaml)")
     r.set_defaults(run=cmd_resolve)
     df = sub.add_parser("diff", help="field-level differences between two configs or images")
-    df.add_argument("a", type=Path)
-    df.add_argument("b", type=Path)
+    df.add_argument("a", type=Path, help="config (.yaml) or image (.bin) to compare from")
+    df.add_argument("b", type=Path, help="config (.yaml) or image (.bin) to compare to")
     df.set_defaults(run=cmd_diff)
     s = sub.add_parser("show", help="decoded view of a config or image")
-    s.add_argument("file", type=Path)
+    s.add_argument("file", type=Path, help="config (.yaml) or image (.bin) to show")
     s.set_defaults(run=cmd_show)
     return p
 

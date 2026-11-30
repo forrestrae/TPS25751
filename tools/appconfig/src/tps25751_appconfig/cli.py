@@ -305,7 +305,7 @@ def cmd_upload(args) -> int:
               file=sys.stderr)
         return 1
     p = upload.plan(output_paths(cfg)["header"], args.target, port=args.port,
-                    compile_only=args.compile_only, monitor=args.monitor)
+                    compile_only=args.compile_only, monitor=args.monitor, no_led=args.no_led)
     if args.target == "eeprom" and not args.compile_only:
         warn("example-eeprom-auto-update writes the configuration EEPROM at power-up, without asking, "
              "when the region the controller boots differs from the image")
@@ -473,6 +473,8 @@ def parser() -> argparse.ArgumentParser:
                         "eeprom: write the configuration EEPROM at power-up (example-eeprom-auto-update)")
     u.add_argument("--port", help="upload port, and monitor port with --monitor (default: PlatformIO's choice)")
     u.add_argument("--monitor", action="store_true", help="open the serial monitor after the upload")
+    u.add_argument("--no-led", action="store_true",
+                   help="with --target eeprom: leave LED_BUILTIN alone; the serial log is the only status")
     u.add_argument("--compile-only", action="store_true", help="compile the sketch with the image; do not upload")
     u.set_defaults(run=cmd_upload)
     df = sub.add_parser("diff", help="field-level differences between two configs or images")

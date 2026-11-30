@@ -104,7 +104,9 @@ uv run --locked appconfig upload <board>/4S_VAPCELL_F60.yaml --target eeprom --m
 The sketch reads the config's built header through the `TPS25751_PATCH_BUNDLE_HEADER`
 macro, passed in `PLATFORMIO_BUILD_FLAGS`, so no library file is edited. `--port` names the
 upload and monitor port, and `--compile-only` builds the sketch with the image and uploads
-nothing.
+nothing. With `--target eeprom`, `--no-led` builds the sketch without its LED status
+(`TPS25751_AUTO_UPDATE_NO_LED`), for a board that uses the pin; the serial log is then the
+only status.
 
 Compare two configs or images field by field, with the locked fields marked:
 

@@ -24,6 +24,7 @@ from .config import LIBRARY_ROOT, ConfigError
 
 ENVIRONMENTS = {"tps25751": "example-load-patch-bundle", "eeprom": "example-eeprom-auto-update"}
 MACRO = "TPS25751_PATCH_BUNDLE_HEADER"
+NO_LED_MACRO = "TPS25751_AUTO_UPDATE_NO_LED"
 
 
 @dataclass(frozen=True)
@@ -44,9 +45,11 @@ def build_flag(header: Path) -> str:
 
 
 def plan(header: Path, target: str, *, port: str | None = None, compile_only: bool = False,
-         monitor: bool = False, environ: dict[str, str] | None = None, pio: str | None = None) -> Plan:
+         monitor: bool = False, no_led: bool = False, environ: dict[str, str] | None = None, pio: str | None = None) -> Plan:
     if target not in ENVIRONMENTS:
         raise ConfigError(f"target {target!r} is not one of {', '.join(ENVIRONMENTS)}")
+    if no_led and target != "eeprom":
+        raise ConfigError("--no-led applies to --target eeprom only; the tps25751 sketch does not use the LED")
     if not header.is_file():
         raise ConfigError(f"{header}: the header does not exist; run appconfig build")
     pio = pio or shutil.which("pio")
@@ -54,6 +57,8 @@ def plan(header: Path, target: str, *, port: str | None = None, compile_only: bo
         raise ConfigError("pio is not on PATH; install PlatformIO Core")
     env = dict(os.environ if environ is None else environ)
     flag = build_flag(header.resolve())
+    if no_led:
+        flag += f" -D{NO_LED_MACRO}"
     env["PLATFORMIO_BUILD_FLAGS"] = f"{env['PLATFORMIO_BUILD_FLAGS']} {flag}" if env.get(
         "PLATFORMIO_BUILD_FLAGS") else flag
     run = [pio, "run", "-e", ENVIRONMENTS[target]]

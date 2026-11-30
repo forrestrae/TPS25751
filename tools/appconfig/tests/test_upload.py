@@ -36,6 +36,17 @@ def test_eeprom_target_with_port_and_monitor(header):
         ["pio", "device", "monitor", "-e", "example-eeprom-auto-update", "-p", "/dev/cu.x"]]
 
 
+def test_no_led_adds_the_macro_for_the_eeprom_target(header):
+    p = upload.plan(header, "eeprom", no_led=True, environ={}, pio="pio")
+    assert p.env["PLATFORMIO_BUILD_FLAGS"].endswith(" -DTPS25751_AUTO_UPDATE_NO_LED")
+    assert "NO_LED" not in upload.plan(header, "eeprom", environ={}, pio="pio").env["PLATFORMIO_BUILD_FLAGS"]
+
+
+def test_no_led_is_rejected_for_the_tps25751_target(header):
+    with pytest.raises(ConfigError, match="--target eeprom only"):
+        upload.plan(header, "tps25751", no_led=True, environ={}, pio="pio")
+
+
 def test_compile_only_does_not_upload_or_monitor(header):
     p = upload.plan(header, "eeprom", compile_only=True, monitor=True, environ={}, pio="pio")
     assert p.commands == [["pio", "run", "-e", "example-eeprom-auto-update"]]

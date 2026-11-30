@@ -59,6 +59,15 @@ in the config, because a full-flash image does not name it:
 uv run --locked appconfig decompile <board>/F8091166_fullFlash.bin -o <board>/4S_VAPCELL_F60.yaml --base base/F8091166_lowRegion.bin
 ```
 
+Decompile a variant against a shared base. When the `--base` file exists, its records may
+differ from the input's; its code patch, header, and bin table must match, and the config
+records the base's SHA-256. A `tool_hidden` field that differs from the base stops the
+decompile and names the field:
+
+```bash
+uv run --locked appconfig decompile <board>/4S_VAPCELL_F60_SLEEP1000_lowRegion.bin -o <board>/4S_VAPCELL_F60_SLEEP1000.yaml --base base/F8091166_lowRegion.bin
+```
+
 Build the three outputs named in the config's `outputs` section:
 
 ```bash

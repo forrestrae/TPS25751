@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
+
 import pytest
 
 from tps25751_appconfig import cli, registers as regs
-from tps25751_appconfig.image import FULL_FLASH_LOW, regions
+from tps25751_appconfig.image import FIRMWARE_VERSION, FULL_FLASH_LOW, AppConfigImage, regions
 
 from test_config import fixture_image, load_yaml, work  # noqa: F401  (the fixture)
 
@@ -28,6 +30,52 @@ def test_decompile_from_full_flash_needs_a_base(work, capsys):  # noqa: F811
     assert cli.main(["decompile", str(flash), "-o", str(work / "x.yaml")]) == 1
     assert "--base" in capsys.readouterr().err
     assert cli.main(["decompile", str(flash), "-o", str(work / "x.yaml"), "--base", "base.bin"]) == 0
+
+
+def _variant(work, data, hidden: bool) -> bytes:  # noqa: F811
+    """The fixture with one bit flipped in the first field that is (or is not) tool_hidden."""
+    image = AppConfigImage(fixture_image())
+    for record in image.records:
+        register = data.registers.get(regs.register_key(record.address))
+        if register is None or len(record.data) != register.length:
+            continue
+        for f in register.fields:
+            if f.hidden == hidden and not f.subfields and "reserved" not in f.key:
+                word = int.from_bytes(record.data, "little") ^ (1 << f.lo)
+                image.set(record.address, word.to_bytes(len(record.data), "little"))
+                return image.build()
+    raise AssertionError("no such field in the fixture")
+
+
+def test_decompile_against_a_base_with_other_records(work, capsys):  # noqa: F811
+    data = regs.load_register_data()
+    variant = work / "variant.bin"
+    variant.write_bytes(_variant(work, data, hidden=False))
+    out = work / "variant.yaml"
+    assert cli.main(["decompile", str(variant), "-o", str(out), "--base", "base.bin"]) == 0
+    doc = load_yaml(out)
+    assert doc["base"]["path"] == "base.bin"
+    assert doc["base"]["sha256"] == hashlib.sha256((work / "base.bin").read_bytes()).hexdigest()
+    assert cli.main(["build", str(out)]) == 0
+    assert (work / "build/variant_lowRegion.bin").read_bytes() == variant.read_bytes()
+
+
+def test_decompile_rejects_a_base_with_another_code_patch_or_header(work, capsys):  # noqa: F811
+    raw = bytearray(fixture_image())
+    raw[FIRMWARE_VERSION] ^= 0x01
+    other = work / "other.bin"
+    other.write_bytes(bytes(raw))
+    assert cli.main(["decompile", str(other), "-o", str(work / "o.yaml"), "--base", "base.bin"]) == 1
+    assert "outside the app config records" in capsys.readouterr().err
+    assert not (work / "o.yaml").exists()
+
+
+def test_decompile_names_a_hidden_field_that_differs_from_the_base(work, capsys):  # noqa: F811
+    data = regs.load_register_data()
+    variant = work / "hidden.bin"
+    variant.write_bytes(_variant(work, data, hidden=True))
+    assert cli.main(["decompile", str(variant), "-o", str(work / "h.yaml"), "--base", "base.bin"]) == 1
+    assert "tool_hidden" in capsys.readouterr().err
 
 
 def test_check_passes_then_names_the_stale_file(work, capsys):  # noqa: F811

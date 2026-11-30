@@ -182,6 +182,16 @@ def relative_path(target: Path, start: Path) -> str:
     return os.path.relpath(target.resolve(), start.resolve())
 
 
+def same_but_records(base: bytes, low: bytes) -> bool:
+    """Whether `low` is `base` with other app config records: the base with low's records rebuilds it."""
+    try:
+        image = AppConfigImage(base)
+        image.records = AppConfigImage(low).records
+        return image.build() == low
+    except ValueError:
+        return False
+
+
 def cmd_decompile(args) -> int:
     data = load_data(args.registers)
     raw = args.input.read_bytes()
@@ -190,17 +200,22 @@ def cmd_decompile(args) -> int:
     except ValueError as e:
         raise ConfigError(f"{args.input}: {e}") from e
     out_dir = args.output.parent
+    base_sha = sha256_file(low)
     if args.base is not None:
         base_path = args.base
         existing = out_dir / base_path
-        if existing.exists() and existing.read_bytes() != low:
-            raise ConfigError(f"{existing}: --base differs from the low region of {args.input}")
+        if existing.exists():
+            base_raw = existing.read_bytes()
+            if base_raw != low and not same_but_records(base_raw, low):
+                raise ConfigError(f"{existing}: --base differs from the low region of {args.input} outside "
+                                  "the app config records (code patch, header, or bin table)")
+            base_sha = sha256_file(base_raw)
     elif low == raw:
         base_path = relative_path(args.input, out_dir)
     else:
         raise ConfigError(f"{args.input}: a full-flash image needs --base, the path of its low region "
                           "to write in the file")
-    text, stats = decompile_text(low, data, base_path, args.input.name, args.output.stem, sha256_file(low))
+    text, stats = decompile_text(low, data, base_path, args.input.name, args.output.stem, base_sha)
     args.output.write_text(text)
     # The file must rebuild the input's low region, or it is not written as correct.
     try:

@@ -1,4 +1,4 @@
-"""The `appconfig` command: decompile, build, check, diff, and show.
+"""The `appconfig` command: decompile, build, check, upload, diff, and show.
 
 Exit 0 on success, 1 on a rejected input. Errors name the file, the register, and the
 field where they apply. Warnings (register data that differs from the one a config was
@@ -10,11 +10,13 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 from . import registers as regs
+from . import upload
 from .config import (Config, ConfigError, build, format_hex_word, load_config, load_data, low_region_of,
                      output_paths, sha256_file)
 from .image import DEFAULT_PORTS, FIRMWARE_VERSION, AppConfigImage, Record, regions, word
@@ -270,8 +272,7 @@ def cmd_build(args) -> int:
     return 0
 
 
-def cmd_check(args) -> int:
-    cfg, built = _load_and_build(args)
+def stale_outputs(cfg: Config, built) -> list[str]:
     contents = built.contents()
     stale = []
     for kind, path in output_paths(cfg).items():
@@ -279,11 +280,43 @@ def cmd_check(args) -> int:
             stale.append(f"{path}: missing ({kind})")
         elif path.read_bytes() != contents[kind]:
             stale.append(f"{path}: stale, differs from a build of {cfg.path} ({kind})")
+    return stale
+
+
+def cmd_check(args) -> int:
+    cfg, built = _load_and_build(args)
+    stale = stale_outputs(cfg, built)
     for s in stale:
         print(s, file=sys.stderr)
     if not stale:
         print(f"{cfg.path}: outputs are current")
     return 1 if stale else 0
+
+
+# ---- upload ------------------------------------------------------------------------
+
+def cmd_upload(args) -> int:
+    cfg, built = _load_and_build(args)
+    stale = stale_outputs(cfg, built)
+    if stale:
+        for s in stale:
+            print(s, file=sys.stderr)
+        print(f"appconfig: run appconfig build {cfg.path} first; upload flashes the built header",
+              file=sys.stderr)
+        return 1
+    p = upload.plan(output_paths(cfg)["header"], args.target, port=args.port,
+                    compile_only=args.compile_only, monitor=args.monitor)
+    if args.target == "eeprom" and not args.compile_only:
+        warn("example-eeprom-auto-update writes the configuration EEPROM at power-up, without asking, "
+             "when the region the controller boots differs from the image")
+    for command in p.commands:
+        print(f"appconfig: in {p.cwd}: {' '.join(command)}")
+        print(f"appconfig: PLATFORMIO_BUILD_FLAGS={p.env['PLATFORMIO_BUILD_FLAGS']}", flush=True)
+        code = subprocess.run(command, cwd=p.cwd, env=p.env, check=False).returncode
+        if code != 0:
+            print(f"appconfig: {command[0]} exited {code}", file=sys.stderr)
+            return 1
+    return 0
 
 
 # ---- diff and show -----------------------------------------------------------------
@@ -433,6 +466,15 @@ def parser() -> argparse.ArgumentParser:
         c = sub.add_parser(name, help=help_)
         c.add_argument("config", type=Path)
         c.set_defaults(run=run)
+    u = sub.add_parser("upload", help="flash the built image through an example sketch with PlatformIO")
+    u.add_argument("config", type=Path)
+    u.add_argument("--target", required=True, choices=sorted(upload.ENVIRONMENTS),
+                   help="tps25751: load it into the controller (example-load-patch-bundle); "
+                        "eeprom: write the configuration EEPROM at power-up (example-eeprom-auto-update)")
+    u.add_argument("--port", help="upload port, and monitor port with --monitor (default: PlatformIO's choice)")
+    u.add_argument("--monitor", action="store_true", help="open the serial monitor after the upload")
+    u.add_argument("--compile-only", action="store_true", help="compile the sketch with the image; do not upload")
+    u.set_defaults(run=cmd_upload)
     df = sub.add_parser("diff", help="field-level differences between two configs or images")
     df.add_argument("a", type=Path)
     df.add_argument("b", type=Path)

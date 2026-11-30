@@ -6,7 +6,13 @@
 // The bundle is shared with the eeprom-update example: platformio.ini puts
 // examples/eeprom-update/src on this environment's include path, so one
 // scripts/bin_to_header.py run feeds both examples.
+// TPS25751_PATCH_BUNDLE_HEADER, when defined, names another header of the same
+// form; tools/appconfig's `upload` passes the one it built that way.
+#ifdef TPS25751_PATCH_BUNDLE_HEADER
+#include TPS25751_PATCH_BUNDLE_HEADER  // tps25751_eeprom_bundle / tps25751_eeprom_bundle_size
+#else
 #include "patch_bundle.h"  // tps25751_eeprom_bundle / tps25751_eeprom_bundle_size
+#endif
 
 // ---------------------------------------------------------------------------
 // Unattended EEPROM update

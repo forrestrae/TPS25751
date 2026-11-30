@@ -4,7 +4,8 @@ Builds the TPS25751 app config image, the block of the patch bundle that sets a 
 boot configuration, from a YAML file per board configuration. The file is the source of
 truth: the tool writes the low-region image, the full-flash image, the C header, and
 optionally TI's project file from it, byte for byte, on top of the base image that TI's
-customization tool exported. It
+customization tool exported. It uploads the image to a board through the library's
+example sketches. It
 also decompiles an existing image into a file, shows and diffs configurations, and checks
 that built outputs are current. The design and its reasons are in ADR-017 in
 [ARCHITECTURE.md](../../docs/engineering/ARCHITECTURE.md).
@@ -88,6 +89,22 @@ Check that the outputs are current. The command exits 1 and names each missing o
 ```bash
 uv run --locked appconfig check <board>/4S_VAPCELL_F60.yaml
 ```
+
+Flash the built image with PlatformIO, from the library root. The config's outputs must be
+current, so run `build` first. `--target tps25751` uploads `example-load-patch-bundle`,
+which loads the image into the controller's RAM through Patch Burst Mode, for a board with
+no configuration EEPROM and the controller in PTCH. `--target eeprom` uploads
+`example-eeprom-auto-update`, which at power-up writes the image to the configuration
+EEPROM, without asking, when the region the controller boots differs from it:
+
+```bash
+uv run --locked appconfig upload <board>/4S_VAPCELL_F60.yaml --target eeprom --monitor
+```
+
+The sketch reads the config's built header through the `TPS25751_PATCH_BUNDLE_HEADER`
+macro, passed in `PLATFORMIO_BUILD_FLAGS`, so no library file is edited. `--port` names the
+upload and monitor port, and `--compile-only` builds the sketch with the image and uploads
+nothing.
 
 Compare two configs or images field by field, with the locked fields marked:
 

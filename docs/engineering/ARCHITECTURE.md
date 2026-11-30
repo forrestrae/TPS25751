@@ -1108,6 +1108,10 @@ Decision:
   configuration's records, so a configuration made here can be finished in TI's tool,
   for example to export the VIF. A change the file cannot carry, such as one to a
   register TI's tool derives, stops the build.
+- `appconfig upload` flashes the built header through `example-load-patch-bundle` (into
+  the controller) or `example-eeprom-auto-update` (into the EEPROM). Both sketches read
+  the header that the `TPS25751_PATCH_BUNDLE_HEADER` macro names, so an upload edits no
+  library file.
 - Register and field definitions come only from the merged data,
   `tps25751_registers_extracted.json`. The file's JSON Schema,
   `tools/appconfig/schema/appconfig.schema.json`, checks the shape and defines no

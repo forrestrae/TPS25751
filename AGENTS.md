@@ -16,8 +16,10 @@ change, and points to the place where the detail for each area lives.
 - The 4CC command-task interface, the I2Cc downstream-device proxy, the Patch Burst Mode
   loader, and the EEPROM updater are implemented and were run on hardware.
 - An editor for the app config block of a patch bundle (`TPS25751AppConfigImage`, and
-  `scripts/appconfig_image.py` on the host) changes the boot configuration without TI's
+  `tools/appconfig` on the host) changes the boot configuration without TI's
   tool. One edited image was written and booted on hardware (CONSTRAINTS.md).
+- `tools/appconfig` builds the EEPROM image from YAML config files on a TI export and
+  uploads it through the example sketches; images it built were written and booted.
 - A bench console (`TPS25751BenchConsole`) and its MCP server (`tools/pd-bench`) give a
   host program register reads, allowlisted tasks and writes, and restarts over a serial
   line protocol, for checks against a USB PD analyzer.
@@ -37,7 +39,7 @@ other agents load only this file, so open the sub-directory file yourself.
 | Tests in `test/` | [test/AGENTS.md](test/AGENTS.md), then [TESTING.md](docs/engineering/TESTING.md) |
 | Example sketches | [examples/AGENTS.md](examples/AGENTS.md) |
 | `scripts/`, hooks, releases | [scripts/AGENTS.md](scripts/AGENTS.md) |
-| The app config files, or the `tools/appconfig` tool | [tools/appconfig/README.md](tools/appconfig/README.md), then ADR-017 in [ARCHITECTURE.md](docs/engineering/ARCHITECTURE.md) |
+| The app config files, or the `tools/appconfig` tool | [tools/appconfig/AGENTS.md](tools/appconfig/AGENTS.md), then [tools/appconfig/README.md](tools/appconfig/README.md) and ADR-017 in [ARCHITECTURE.md](docs/engineering/ARCHITECTURE.md) |
 | The bench console, its protocol, or the bench server | `include/TPS25751BenchProtocol.h` and `include/TPS25751BenchConsole.h`, then [tools/pd-bench/README.md](tools/pd-bench/README.md) |
 | Checking register decode against a USB PD capture | The `tps25751-pd-verify` skill, [plugins/tps25751-bench/skills/tps25751-pd-verify/SKILL.md](plugins/tps25751-bench/skills/tps25751-pd-verify/SKILL.md). Claude Code gets it from the plugin, Codex through the `.agents/skills` symlink. Both servers it drives are configured below |
 | The bus protocol, 4CC tasks, PBM, flash tasks, or a difference between hardware and the TRM | [CONSTRAINTS.md](docs/engineering/CONSTRAINTS.md) |
@@ -143,7 +145,7 @@ components, each documented in its header:
 | `TPS25751PatchLoader` | Loads a firmware and configuration image into a controller in PTCH (TI SLVAFV8A) | ADR-011; CONSTRAINTS.md, Patch Burst Mode |
 | `TPS25751EepromUpdater` on `TPS25751CommandExecutor` | Updates, reads back, and blank-programs the configuration EEPROM (TI SLVAFL1) | ADR-014; CONSTRAINTS.md, Flash tasks and EEPROM update |
 | `TPS25751AppConfigImage` | Reads and edits the app config block of a patch bundle in a caller's buffer: records as register classes, length and CRC kept correct. The host side is `tools/appconfig`, which builds the image from a YAML file per board | ADR-016, ADR-017; CONSTRAINTS.md, Patch bundle app config block |
-| `tools/appconfig` (`tps25751-appconfig`) | Host tool, not part of the library. Builds the app config image byte for byte from a YAML file per board on TI's base image; decompiles, diffs, shows, and checks outputs | ADR-017; tools/appconfig/README.md |
+| `tools/appconfig` (`tps25751-appconfig`) | Host tool, not part of the library. Builds the app config image byte for byte from a chain of YAML config files on a TI export, and TI's project file; decompiles, resolves, diffs, shows, checks, and uploads | ADR-017; tools/appconfig/AGENTS.md |
 | `TPS25751BenchConsole` on `TPS25751BenchProtocol` | Answers a line protocol on a `Stream`: raw and decoded register reads, a snapshot, allowlisted tasks and writes, and restarts. Not included by `TPS25751.h` | ADR-015; tools/pd-bench/README.md |
 
 The typed driver for the BQ25798 charger lives in the sibling `lib/BQ25798` repository

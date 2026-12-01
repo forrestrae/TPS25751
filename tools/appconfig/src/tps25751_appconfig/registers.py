@@ -133,6 +133,16 @@ class Register:
         word = int.from_bytes(data, "little")
         return {f.key: (word >> f.lo) & f.mask for f in self.fields}
 
+    def decode_part(self, data: bytes, offset: int = 0) -> dict[str, int]:
+        """The top-level fields wholly inside a record that holds `data` from byte `offset`.
+
+        TI's firmware template writes records shorter than the register, such as the first
+        15 of 63 bytes of 32h; the fields past the end are not in the record.
+        """
+        lo, hi = 8 * offset, 8 * (offset + len(data))
+        word = int.from_bytes(data, "little") << lo
+        return {f.key: (word >> f.lo) & f.mask for f in self.fields if lo <= f.lo and f.hi < hi}
+
     def encode(self, values: dict[str, int]) -> bytes:
         """A record from one value per top-level field; every field must be present."""
         self.check_complete(values)
@@ -146,6 +156,38 @@ class Register:
                                     f"{self.length}-byte record")
             word |= v << f.lo
         return word.to_bytes(self.length, "little")
+
+    def check_known(self, keys) -> None:
+        """No key that is not a top-level field of this register."""
+        unknown = sorted(set(keys) - self.by_key.keys())
+        if unknown:
+            raise RegisterError(f"register {self.key} {self.name}: unknown field {unknown[0]!r}"
+                                + (f" (and {len(unknown) - 1} more)" if len(unknown) > 1 else ""))
+
+    def overlay(self, values: dict[str, int], fields: dict) -> tuple[dict[str, int], dict[str, "FieldSetting"]]:
+        """`values` with the given fields applied; returns the new values and the settings.
+
+        Plain values apply first, so a layout whose selector is derived from them is chosen
+        from the result. A field given by subfields keeps the bits of the subfields it
+        does not list.
+        """
+        self.check_known(fields)
+        out = dict(values)
+
+        def by_subfields(f: Field) -> bool:
+            return isinstance(fields[f.key], dict) and "subfields" in fields[f.key]
+
+        given = [f for f in self.fields if f.key in fields]
+        settings: dict[str, FieldSetting] = {}
+        for f in given:
+            if not by_subfields(f):
+                settings[f.key] = self.setting(f, fields[f.key])
+                out[f.key] = settings[f.key].value
+        for f in given:
+            if by_subfields(f):
+                settings[f.key] = self.setting(f, fields[f.key], out, parent=out[f.key])
+                out[f.key] = settings[f.key].value
+        return out, settings
 
     def check_complete(self, keys) -> None:
         """Every top-level field present (RESERVED and tool_hidden included), no unknown key."""
@@ -166,10 +208,12 @@ class Register:
         """A scalar (hex or quantity) as a count that fits the field."""
         return parse_scalar(raw, field, f"register {self.key}, field {field.key}")
 
-    def setting(self, field: Field, raw, record: dict[str, int] | None = None) -> FieldSetting:
+    def setting(self, field: Field, raw, record: dict[str, int] | None = None,
+                parent: int | None = None) -> FieldSetting:
         """Parse one field's configured value in any of the three forms (and subfields).
 
         `record` holds the other top-level fields' values, for selectors derived from them.
+        `parent` is the field's inherited count, which subfields not listed keep.
         """
         where = f"register {self.key}, field {field.key}"
         if isinstance(raw, dict) and "subfields" in raw:
@@ -178,7 +222,7 @@ class Register:
                 raise RegisterError(f"{where}: unknown key {sorted(unknown)[0]!r}")
             if not field.subfields:
                 raise RegisterError(f"{where}: the register data defines no subfields for this field")
-            value, unlock = compose_subfields(field, raw["subfields"], where, record)
+            value, unlock = compose_subfields(field, raw["subfields"], where, record, parent)
             return FieldSetting(value, _text(raw.get("note"), where, "note"), unlock)
         if isinstance(raw, dict):
             unknown = set(raw) - {"value", "note", "unlock"}
@@ -335,11 +379,14 @@ def _check_overlap(field: Field, active: list[Field], where: str) -> None:
 
 
 def compose_subfields(field: Field, given: dict, where: str,
-                      record: dict[str, int] | None = None) -> tuple[int, str | None]:
+                      record: dict[str, int] | None = None,
+                      parent: int | None = None) -> tuple[int, str | None]:
     """A field's count from its subfields, and the unlock reasons they carry.
 
-    The selector subfields give the layout; one that is not listed counts as 0. Bits
-    that no listed subfield covers are 0. Active subfields that overlap are an error.
+    Without `parent`, a subfield that is not listed counts as 0, and so do bits that no
+    listed subfield covers. With `parent`, the field's inherited count, the listed
+    subfields replace their bits of it and every other bit is kept. The selectors of the
+    result give the layout. Active subfields that overlap are an error.
     """
     if not isinstance(given, dict) or not given:
         raise RegisterError(f"{where}: subfields must be a mapping with at least one entry")
@@ -358,7 +405,16 @@ def compose_subfields(field: Field, given: dict, where: str,
                                        _text(raw.get("unlock"), sub_where, "unlock"))
         else:
             parsed[key] = FieldSetting(parse_scalar(raw, by_key[key], sub_where))
-    active = active_subfields(field, {k: p.value for k, p in parsed.items()}, where, record)
+    if parent is not None:
+        combined = parent
+        for key, p in parsed.items():
+            s = by_key[key]
+            shift = s.lo - field.lo
+            combined = (combined & ~(s.mask << shift)) | (p.value << shift)
+        selectors = {s.key: (combined >> (s.lo - field.lo)) & s.mask for s in field.subfields}
+    else:
+        selectors = {k: p.value for k, p in parsed.items()}
+    active = active_subfields(field, selectors, where, record)
     _check_overlap(field, active, where)
     active_keys = {s.key for s in active}
     for key in parsed:
@@ -366,10 +422,13 @@ def compose_subfields(field: Field, given: dict, where: str,
             sel = by_key[key].variant
             raise RegisterError(f"{where}: subfield {key!r} is not in the layout that "
                                 f"{sel.selector!r} selects")
-    value = 0
-    for key, p in parsed.items():
-        s = by_key[key]
-        value |= p.value << (s.lo - field.lo)
+    if parent is not None:
+        value = combined
+    else:
+        value = 0
+        for key, p in parsed.items():
+            s = by_key[key]
+            value |= p.value << (s.lo - field.lo)
     reasons = [p.unlock for p in parsed.values() if p.unlock and p.unlock.strip()]
     return value, "; ".join(reasons) if reasons else None
 
@@ -454,11 +513,15 @@ def _register(raw: dict) -> Register:
 class RegisterData:
     """The merged register data: its SHA-256, its source ids, and its registers by offset."""
 
-    def __init__(self, path: Path, sha256: str, sources: list[str], registers: dict[str, Register]):
+    def __init__(self, path: Path, sha256: str, sources: list[str], registers: dict[str, Register],
+                 project_registers: tuple[str, ...] = ()):
         self.path = path
         self.sha256 = sha256
         self.sources = sources
         self.registers = registers
+        # The registers TI's project file lists, in address order: the tool's CONFIG registers
+        # it does not hide (tool.mode CONFIG, exposure not tool_hidden).
+        self.project_registers = project_registers
 
     def register(self, key: str) -> Register:
         try:
@@ -486,5 +549,8 @@ def load_register_data(path: str | Path | None = None, schema_path: str | Path |
     for r in doc["registers"]:
         reg = _register(r)
         registers[reg.key] = reg
+    project = tuple(sorted((r["offset"] for r in doc["registers"]
+                            if (r.get("tool") or {}).get("mode") == "CONFIG" and r.get("exposure") != "tool_hidden"),
+                           key=lambda k: int(k[:-1], 16)))
     return RegisterData(path, hashlib.sha256(raw).hexdigest(), [s["id"] for s in doc.get("sources", [])],
-                        registers)
+                        registers, project)

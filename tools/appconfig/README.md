@@ -25,6 +25,43 @@ version, the title, the device, the register data it was written against, the fi
 version, the base image, the outputs, and the registers. Paths in the file are relative
 to the file.
 
+A config holds only what it changes. A root names the base image in `base`, and its
+`registers` change the base image's records. Any other config names its parent in
+`extends`, inherits `base`, `firmware`, and `register_data`, and changes the parent's
+records. The build starts from the base image and applies each file, root first:
+
+- A field replaces the inherited value. A field given by subfields keeps the bits of the
+  subfields it does not list.
+- A `hex` record replaces the record's bytes.
+- `null` drops the record.
+- A record the image below does not hold lists every field of the register. It goes in
+  address order among the others, where TI's tool puts it.
+
+`base` is inherited key by key, so a child can give `base.project` alone, its own TI
+project file, and inherit the image; `path` and `sha256` always come together. Each file
+gives its own `title` and `outputs`. A variant of a board configuration is then
+a short file:
+
+```yaml
+schema_version: 1
+title: 4S_VAPCELL_F60_SLEEP1000
+device: TPS25751
+extends: 4S_VAPCELL_F60.yaml
+outputs:
+  low_region: build/4S_VAPCELL_F60_SLEEP1000_lowRegion.bin
+  full_flash: build/4S_VAPCELL_F60_SLEEP1000_fullFlash.bin
+  header: build/4S_VAPCELL_F60_SLEEP1000_patch_bundle.h
+  ti_project: build/4S_VAPCELL_F60_SLEEP1000_raw.json
+registers:
+  70h:
+    name: Sleep Control
+    fields:
+      sleepconfig_sleeptime_1_2: {value: 2h, note: "1000 ms sleep time for this variant."}
+```
+
+`appconfig resolve` prints the whole configuration a file builds, every record and field,
+each marked with the file that set it.
+
 A register is keyed by its offset in the data's hex form, such as `70h`. A record can be
 given two ways: as `hex`, the raw bytes, or by `fields`, which lists the field values.
 Fields are keyed by the data's `key`. A value takes one of three forms:
@@ -37,10 +74,9 @@ Fields are keyed by the data's `key`. A value takes one of three forms:
 The tool writes a quantity for every field with a scale unit and hex for the others, with
 the meaning from the data's value table in a trailing comment.
 
-Every field is listed, including RESERVED fields and fields the tool hides, so the file
-alone states every bit that boots. A field marked `tool_hidden` in the data keeps the
-value of the base image. Changing it needs an `unlock` reason beside the new value; without
-one the build fails and names the field.
+A field marked `tool_hidden` in the data keeps the value of the base image. Changing it,
+in any file of the chain, needs an `unlock` reason beside the new value; without one the
+build fails and names the file and the field.
 
 ## Commands
 
@@ -76,6 +112,24 @@ also builds `outputs.ti_project`, the project file with the config's records:
 
 ```bash
 uv run --locked appconfig decompile <board>/base/F8091166_lowRegion.bin -o <board>/4S_VAPCELL_F60.yaml --project base/4S_VAPCELL_F60_TPS25751_F8091166_raw.json
+```
+
+Decompile only what differs. `--changes-only` writes the records and fields that differ
+from the base, and `--extends` writes a config that changes the parent config named,
+with only what differs from the parent's build:
+
+```bash
+uv run --locked appconfig decompile <board>/base/F8091166_lowRegion.bin -o <board>/4S_VAPCELL_F60.yaml --changes-only --project base/4S_VAPCELL_F60_TPS25751_F8091166_raw.json
+```
+
+```bash
+uv run --locked appconfig decompile <board>/4S_VAPCELL_F60_SLEEP1000_lowRegion.bin -o <board>/4S_VAPCELL_F60_SLEEP1000.yaml --extends 4S_VAPCELL_F60.yaml
+```
+
+Print the whole configuration a config builds, with the file that set each field:
+
+```bash
+uv run --locked appconfig resolve <board>/4S_VAPCELL_F60_SLEEP1000.yaml
 ```
 
 Build the outputs named in the config's `outputs` section:
@@ -135,10 +189,38 @@ project file cannot carry:
 - A record the config drops.
 - A changed ports, offset, or flags byte.
 
+A project file that holds only the questionnaire, as TI's tool saves one before any
+register is set, works too. The build then writes `selected_ace` itself: the tool's CONFIG
+registers the register data does not hide, in address order, with zeros for a register
+the image does not hold. That is TI's own list; for the 4S_VAPCELL_F60 exports the result
+equals TI's project file byte for byte.
+
 TI's tool takes the records as written. The project file built for
 4S_VAPCELL_F60_SLEEP1000, which changes 70h, was loaded into TI's tool 2.0.2 and exported
 again. The exported low region, full flash, and project file equal the build byte for
 byte, and the exported VIF has the same content as the base export's.
+
+## TI's firmware release
+
+TI's tool builds every export from a firmware file in its `src/assets/fw-assets/` folder;
+for the TPS25751 that is `TPS2X7XX_F809.11.66.bin`. Name it in `base.ti_firmware`, with its
+SHA-256, and the build checks that the base's firmware version and code patch equal the
+file's, so the configuration is known to run that release:
+
+```yaml
+base:
+  path: base/F8091166_lowRegion.bin
+  sha256: 18cc3352eb720c21a3f5a2c4e34c718436821df8b1d2f0f287f11af5766da98a
+  ti_firmware:
+    path: ../ti-base/TPS2X7XX_F809.11.66.bin
+    sha256: dbf4a936f3e6835c165bf1f2a24bda589fc7b842296a0a68791844df546f469c
+```
+
+The file is not a base. Its app config block is TI's template, which the tool replaces
+on every export: every-device records, most registers twice for port masks 0Fh and F0h,
+records shorter than their register, and no bin table. `show` and `diff` read it, and
+`diff` of the file against a config lists what the configuration changes from TI's
+template. `build` and `decompile` refuse it.
 
 Errors name the file, the register, and the field. Warnings, such as register data that
 differs from the one a config was written against, go to standard error and do not change
@@ -153,6 +235,7 @@ with the built outputs next to them:
 <board>/
   base/F8091166_lowRegion.bin    TI export, never edited
   base/<name>_raw.json           TI project file of the same export, never edited
+../ti-base/TPS2X7XX_F809.11.66.bin  TI firmware release, for base.ti_firmware
   4S_VAPCELL_F60.yaml            one config per configuration
   4S_VAPCELL_F60_SLEEP1000.yaml
   build/                         written by build, compared by check

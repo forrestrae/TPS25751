@@ -8,7 +8,8 @@
 #
 # The base is the library's native test image, written to base/fixture_lowRegion.bin
 # by the tests from test/test_native/test_TPS25751AppConfigImage/AppConfigFixture.h.
-# A record of the base that the file does not list is dropped from the build.
+# Every record and field the file does not list keeps the base image's value; the
+# fields listed here are the whole of each record only to show the format.
 schema_version: 1
 title: example
 description: "Format example: a 5 V 3 A source, a sleep setting, locked I2C controller fields, and a hex record."
